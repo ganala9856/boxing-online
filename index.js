@@ -60,7 +60,7 @@ function clientIp(req) {
 }
 
 /* ================= HTTP (클라이언트 파일 제공) ================= */
-const INDEX = path.join(__dirname, "..", "public", "index.html");
+const INDEX = path.join(__dirname, "public", "index.html");
 const httpServer = http.createServer((req, res) => {
   const url = (req.url || "/").split("?")[0];
   const headers = {
