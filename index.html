@@ -557,8 +557,14 @@ function drawModel(e,W,look,sway,back){
   S(h,HR,skin);
   // 얼굴: 머리 표면에 붙는 단순한 그림 (점 눈 + 선 입)
   const face=[];
-  const on=(x,y)=>{ const R=HR+0.003; return T(H(x,y,Math.sqrt(Math.max(0,R*R-x*x-y*y)))); };
-  const vtx=([x,y])=>{ const p=on(x,y), o=T(h); face.push(...p,p[0]-o[0],p[1]-o[1],p[2]-o[2]); };
+  // 얼굴은 머리 구와 똑같은 중심·회전을 사용해야 움직여도 파묻히지 않음
+  const o=T(h), M=R(T,h), front=T(H(0,0,0.01)).map((v,i)=>v-o[i]);
+  const zs=Math.sign(M[6]*front[0]+M[7]*front[1]+M[8]*front[2])||1;
+  const vtx=([x,y])=>{
+    const r=HR+0.004, z=Math.sqrt(Math.max(0,r*r-x*x-y*y))*zs;
+    const d=[0,1,2].map(i=>M[i]*x+M[3+i]*y+M[6+i]*z);
+    face.push(o[0]+d[0],o[1]+d[1],o[2]+d[2],...d);
+  };
   const oval=(cx,cy,rx,ry)=>{
     const P=(k,i)=>[cx+Math.cos(i*Math.PI/10)*rx*k/3, cy+Math.sin(i*Math.PI/10)*ry*k/3];
     for(let k=0;k<3;k++) for(let i=0;i<20;i++) for(const v of [P(k,i),P(k+1,i),P(k+1,i+1),P(k,i),P(k+1,i+1),P(k,i+1)]) vtx(v);
