@@ -544,8 +544,8 @@ function drawModel(e,W,look,sway,back){
 }
 // ---------- 관중 ----------
 let cheer=0, lastRoar=0, gfxPrev={}, hits=[], hitDir=0;
-// 관중 함성: 제각각의 목소리 + 휘파람 + 박수를 경기장 울림에 통과
-const CROWD={ voices:30, clapHz:2600, clapsPerSec:110, echo:0.55 };
+// 관중 함성: 제각각의 목소리 + 휘파람을 경기장 울림에 통과
+const CROWD={ voices:30, echo:0.55 };
 let hall=null;
 function hallInput(){                       // 넓은 실내의 잔향
   if(hall) return hall;
@@ -568,15 +568,6 @@ function voice(at,end,f,peak,to,wave="sawtooth"){
   lfo.frequency.value=4+Math.random()*4; depth.gain.value=f*0.04; lfo.connect(depth); depth.connect(o.frequency);   // 목소리 떨림
   o.connect(swell(at,peak,0.08+Math.random()*0.25,end,to)); o.start(at); lfo.start(at); o.stop(end); lfo.stop(end);
 }
-function claps(t,len,vol,to){               // 손뼉 하나: 아주 짧고 날카로운 소음
-  const sr=audio.sampleRate, buf=audio.createBuffer(1,sr*(len+0.6)|0,sr), d=buf.getChannelData(0);
-  for(let k=len*CROWD.clapsPerSec|0;k>0;k--){
-    const start=Math.pow(Math.random(),1.3)*(len+0.5)*sr|0, amp=0.25+Math.random()*0.75, tail=sr*(0.003+Math.random()*0.005);
-    for(let i=0;i<tail*6 && start+i<d.length;i++) d[start+i]+=(Math.random()*2-1)*amp*Math.exp(-i/tail);
-  }
-  const src=audio.createBufferSource(), g=audio.createGain(); src.buffer=buf; g.gain.value=vol;
-  src.connect(filter("highpass",1200,0.7,filter("peaking",CROWD.clapHz,1,g))); g.connect(to); src.start(t+0.12);
-}
 function roar(vol,len){
   const now=performance.now()/1000; if(!audio||now-lastRoar<0.35) return; lastRoar=now;
   const t=audio.currentTime, end=t+len+0.5, out=hallInput();
@@ -591,7 +582,6 @@ function roar(vol,len){
   for(let i=0,w=0;i<n;i++){ w=w*0.6+(Math.random()*2-1)*0.4; data[i]=w; }   // 멀리서 들리는 웅성거림
   const src=audio.createBufferSource(); src.buffer=buf; src.connect(filter("bandpass",900,0.7,swell(t,vol*0.7,0.3,end,out))); src.start(t);
   if(vol>0.45) for(let i=0;i<2;i++){ const at=t+0.2+Math.random()*0.5; voice(at,at+0.7,1900+Math.random()*700,vol*0.05,out,"sine"); }  // 휘파람
-  if(vol>0.3) claps(t,len,vol*0.5,out);
 }
 function excite(v){ cheer=Math.max(cheer,v); roar(0.15+v*0.45,0.5+v*1.3); }
 function drawCrowd(){
