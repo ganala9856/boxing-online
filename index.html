@@ -73,10 +73,22 @@ body.ui #hud,body.ui #touch{display:none}
 #net{display:none;position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:30;background:#000d;border:1px solid #fff4;padding:6px 14px;border-radius:8px;text-align:center;max-width:90vw}
 #ping{display:none;position:fixed;bottom:4px;left:50%;transform:translateX(-50%);z-index:15;font-size:11px;opacity:.5;pointer-events:none}
 #menuBtn{display:none;position:fixed;top:44px;left:50%;transform:translateX(-50%);z-index:15;font-size:12px;padding:3px 10px;border-radius:8px;border:1px solid #fff4;background:#0006;color:#fff;opacity:.7}
+/* ===== 카툰 스타일 ===== */
+#fx2{pointer-events:none}
+.bar{height:10px;border:2px solid #05060a;box-shadow:0 2px 0 #000a;transform:skewX(-18deg);background:#232a44}
+.bar i{background:linear-gradient(#ff8a7a 45%,#e32636 45%)}
+.bar.st{height:6px}.bar.st i{background:linear-gradient(#ffe98a 45%,#f5a623 45%)}
+.bar.st.ex i{background:#ff1f1f}
+#p1 .bar{transform:skewX(18deg)}
+#hud b{font-size:15px;font-style:italic;font-weight:900;text-shadow:2px 2px 0 #000}
+.card,.screen .pl{border:3px solid #05060a;box-shadow:0 0 0 2px #7f9cff,0 7px 0 2px #000a}
+.card button,#msg button,#menuBtn,.pad button{border:3px solid #05060a;box-shadow:0 4px 0 #000,inset 0 2px 0 #fff5;font-weight:800}
+.card button:active,#msg button:active,.pad button:active{translate:0 3px;box-shadow:0 1px 0 #000}
+#msg h1,.card h1,.card h2,.words h2{font-style:italic;font-weight:900;text-shadow:3px 3px 0 #000}
 </style>
 </head>
 <body>
-<canvas id="cv"></canvas><div id="fx"></div>
+<canvas id="cv"></canvas><div id="fx"></div><canvas id="fx2"></canvas>
 <div id="tired"></div>
 <div id="hud">
  <div class="panel" id="p0"></div>
@@ -190,22 +202,31 @@ if (!gl) document.getElementById("title").textContent = "이 브라우저는 Web
 function shader(type, src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); return s; }
 const prog = gl.createProgram();
 gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
-attribute vec3 p,n; uniform mat4 vp; uniform vec3 at,size; varying vec3 vn;
-void main(){ vn=normalize(n/size); gl_Position=vp*vec4(p*size+at,1.0); }`));
+attribute vec3 p,n; uniform mat4 vp; uniform vec3 at,size; uniform float grow; uniform vec3 cam; varying vec3 vn,vw;
+void main(){ vn=normalize(n/size); vw=p*(size+grow)+at; if(grow>0.0) vw+=normalize(vw-cam)*0.08; gl_Position=vp*vec4(vw,1.0); }`));
 gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
-precision mediump float; uniform vec3 color; varying vec3 vn;
-void main(){ float l=0.45+0.6*max(dot(normalize(vn),normalize(vec3(0.3,0.9,0.5))),0.0); gl_FragColor=vec4(color*l,1.0); }`));
+precision mediump float; uniform vec3 color,eye; uniform float ink,gloss; varying vec3 vn,vw;
+void main(){
+  if(ink>0.5){ gl_FragColor=vec4(0.04,0.03,0.08,1.0); return; }
+  if(gloss<0.0){ gl_FragColor=vec4(color,1.0); return; }
+  vec3 n=normalize(vn), L=normalize(vec3(0.45,0.8,0.45)), V=normalize(eye-vw);
+  float d=dot(n,L);
+  vec3 c=color*(d>0.5?vec3(1.12,1.08,1.02):d>0.0?vec3(0.86,0.83,0.85):vec3(0.52,0.47,0.68));
+  if(1.0-dot(n,V)>0.68 && d<0.4) c+=vec3(0.08,0.2,0.42);
+  if(gloss>0.0 && dot(n,normalize(L+V))>0.93) c+=vec3(gloss);
+  gl_FragColor=vec4(c,1.0);
+}`));
 gl.linkProgram(prog); gl.useProgram(prog);
 const loc = { p:gl.getAttribLocation(prog,"p"), n:gl.getAttribLocation(prog,"n") };
-for (const u of ["vp","at","size","color"]) loc[u]=gl.getUniformLocation(prog,u);
+for (const u of ["vp","at","size","color","grow","ink","gloss","eye","cam"]) loc[u]=gl.getUniformLocation(prog,u);
 
 function mesh(data){               // data: [x,y,z,nx,ny,nz, ...]
   const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
   return { b, count:data.length/6 };
 }
-function sphereData(){
-  const out=[], N=14;
+function sphereData(N){
+  const out=[];
   const pt=(i,j)=>{ const a=Math.PI*i/N, c=Math.PI*2*j/N;
     const v=[Math.sin(a)*Math.cos(c), Math.cos(a), Math.sin(a)*Math.sin(c)]; out.push(...v,...v); };
   for(let i=0;i<N;i++) for(let j=0;j<N;j++){ pt(i,j);pt(i+1,j);pt(i+1,j+1); pt(i,j);pt(i+1,j+1);pt(i,j+1); }
@@ -219,14 +240,23 @@ function boxData(){
     }
   return out;
 }
-const SPHERE=mesh(sphereData()), BOX=mesh(boxData());
-function draw(m, at, size, color){
-  gl.bindBuffer(gl.ARRAY_BUFFER,m.b);
-  gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,24,0);
-  gl.vertexAttribPointer(loc.n,3,gl.FLOAT,false,24,12);
-  gl.enableVertexAttribArray(loc.p); gl.enableVertexAttribArray(loc.n);
+const LOW=mesh(sphereData(7)), SPHERE=mesh(sphereData(14)), BOX=mesh(boxData());
+let bound=null, lastVP=null;
+// line: 외곽선 두께(구 전용), gloss: 광택(음수면 명암 없는 단색)
+function draw(m, at, size, color, line=0, gloss=0){
+  if(bound!==m){
+    bound=m; gl.bindBuffer(gl.ARRAY_BUFFER,m.b);
+    gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,24,0);
+    gl.vertexAttribPointer(loc.n,3,gl.FLOAT,false,24,12);
+    gl.enableVertexAttribArray(loc.p); gl.enableVertexAttribArray(loc.n);
+  }
   gl.uniform3fv(loc.at,at); gl.uniform3fv(loc.size,typeof size==="number"?[size,size,size]:size);
-  gl.uniform3fv(loc.color,color); gl.drawArrays(gl.TRIANGLES,0,m.count);
+  gl.uniform3fv(loc.color,color); gl.uniform1f(loc.gloss,gloss);
+  if(line){
+    gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.uniform1f(loc.grow,line); gl.uniform1f(loc.ink,1);
+    gl.drawArrays(gl.TRIANGLES,0,m.count); gl.disable(gl.CULL_FACE);
+  }
+  gl.uniform1f(loc.grow,0); gl.uniform1f(loc.ink,0); gl.drawArrays(gl.TRIANGLES,0,m.count);
 }
 // eye에서 수평 방향 f를 바라보는 카메라 (원근 투영 x 뷰 행렬)
 function setCamera(eye, f, pitch, roll, aspect=cv.height/cv.width){
@@ -241,7 +271,7 @@ function setCamera(eye, f, pitch, roll, aspect=cv.height/cv.width){
   const m=[];
   for(let i=0;i<3;i++) m.push(r[i]*tx, up[i]*ty, fw[i]*za, fw[i]);
   m.push(-dot(r)*tx, -dot(up)*ty, -dot(fw)*za+zb, -dot(fw));
-  gl.uniformMatrix4fv(loc.vp,false,m);
+  gl.uniformMatrix4fv(loc.vp,false,m); gl.uniform3fv(loc.eye,eye); gl.uniform3fv(loc.cam,eye); lastVP=m;
 }
 
 /* ========== 3. 캐릭터와 전투 ========== */
@@ -293,6 +323,7 @@ function resolveHit(att, def, a){
   if(def.guard){
     const dmg=Math.max(0,att.strength-def.toughness);
     def.hp=Math.max(0,def.hp-dmg); sound(180,0.08); noise(0.06,3500,0.5); shake=0.04;
+    impact(def===player,true,dmg,a.type);
     if(def===enemy) burst(5);
     return;
   }
@@ -302,6 +333,7 @@ function resolveHit(att, def, a){
   def.stagger=def.staggerMax=0.3+dmg*0.025; def.power=Math.min(1,dmg/18);
   def.side={ jab:-0.35, straight:0.35, hook:1 }[a.type];
   noise(0.08+dmg*0.006, 1800, 0.9);
+  impact(def===player,false,dmg,a.type);
   if(def===enemy) burst(6+dmg);
   def.combo=(a.chain?def.combo:0)+dmg;
   sound(a.type==="hook"?70:110, 0.18);
@@ -316,7 +348,7 @@ function burst(n){
   const d=Math.hypot(player.x-enemy.x,player.z-enemy.z);
   const at=[enemy.x+(player.x-enemy.x)/d*0.3, 1.52, enemy.z+(player.z-enemy.z)/d*0.3];
   const r=()=>Math.random()-0.5;
-  for(let i=0;i<n;i++) sparks.push({ p:[...at], v:[r()*3,r()*3+0.8,r()*3], life:0.2+Math.random()*0.2 });
+  for(let i=0;i<n;i++) sparks.push({ p:[...at], v:[r()*3+-hitDir*2.2*(player.z-enemy.z)/d,r()*3+0.8,r()*3+hitDir*2.2*(player.x-enemy.x)/d], life:0.2+Math.random()*0.2 });
 }
 function updateSparks(dt){
   for(const q of sparks){ q.life-=dt; q.v[1]-=7*dt; q.p=q.p.map((v,i)=>v+q.v[i]*dt); }
@@ -404,10 +436,29 @@ $("introBg").onclick=cv.onclick=()=>beginFight();
 /* ========== 6. 모델링과 장면 ========== */
 const SKIN=[0.85,0.6,0.45], BLUE=[0.15,0.35,0.85], RED=[0.85,0.1,0.12], DARK=[0.12,0.1,0.1], WHITE=[0.95,0.95,0.95];
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
-function limb(a,b,r,color){ for(let i=0;i<=5;i++) draw(SPHERE,mix(a,b,i/5),r,color); }
+function limb(a,b,r0,r1,color,bulge=0,line=0.014){
+  for(let i=0;i<=7;i++){ const t=i/7; draw(SPHERE,mix(a,b,t),r0+(r1-r0)*t+bulge*Math.sin(Math.PI*t),color,line); }
+}
+const INK=[0.06,0.04,0.08], shade=c=>c.map(v=>v*0.82);
+function drawGlove(at,from,color,r,line){
+  const dx=from[0]-at[0], dy=from[1]-at[1], dz=from[2]-at[2], l=Math.hypot(dx,dy,dz)||1;
+  const back=k=>[at[0]+dx/l*k, at[1]+dy/l*k, at[2]+dz/l*k];
+  draw(SPHERE,back(r*1.15),r*0.6,[0.95,0.95,0.98],line);
+  draw(SPHERE,at,[r,r*0.93,r],color,line,0.4);
+  const th=back(r*0.5); th[1]+=r*0.55; draw(SPHERE,th,r*0.48,color,line,0.3);
+}
+const trails=new WeakMap();                     // 주먹 잔상
+function trail(f,side,at,r){
+  let t=trails.get(f); if(!t) trails.set(f,t={});
+  const a=f.attack, on=a && !a.echo && (a.type==="jab"?side<0:side>0) && a.t<CFG.attacks[a.type].hit+0.08;
+  const list=on?(t[side]||[]):[];
+  for(let i=1;i<list.length;i++) for(const u of [0,0.5]) draw(LOW,mix(list[i-1],list[i],u),r*(i+u)/(list.length+2),[0.85,0.93,1],0,-1);
+  if(on){ list.push(at); if(list.length>5) list.shift(); }
+  t[side]=list;
+}
 // 주먹이 뻗는 정도 (0~1)
 function reach(f){
-  const a=f.attack; if(!a) return 0;
+  const a=f.attack; if(!a||a.echo) return 0;
   const d=CFG.attacks[a.type];
   return a.t<d.hit ? (a.t/d.hit)**2 : Math.max(0,1-(a.t-d.hit)/(d.time-d.hit));
 }
@@ -438,23 +489,125 @@ function drawEnemy(){
   };
   drawModel(e,W,INTRO.fighters[1],sway,back);
 }
+const gait=new WeakMap();
 function drawModel(e,W,look,sway,back){
-  const skin=e.flash>0?mix(look.skin,WHITE,0.7):look.skin;
-  const head=[sway, 1.58+Math.sin(clock*4)*0.015, 0.05-back];
-  draw(SPHERE,W(head),0.17,skin);
-  draw(SPHERE,W([head[0],head[1]+0.09,head[2]-0.03]),[0.16,0.11,0.16],look.hair);
+  const skin=e.flash>0?mix(look.skin,WHITE,0.7):look.skin, O=0.014;
+  const now=performance.now()/1000;
+  let g=gait.get(e); if(!g) gait.set(e,g={x:e.x,z:e.z,w:0});
+  const moved=Math.hypot(e.x-g.x,e.z-g.z)||0; g.x=e.x; g.z=e.z; g.w+=((moved>0.004?1:0)-g.w)*0.2;
+  const a=e.attack, tw=a?reach(e)*(a.type==="jab"?-0.3:a.type==="hook"?0.65:0.45):0;   // 상체 회전
+  const T=([x,y,z])=>W([x*Math.cos(tw), y, z+x*Math.sin(tw)]);
+  const S=(p,r,c,line=O,gl_=0)=>draw(SPHERE,T(p),r,c,line,gl_);
+  const h=[sway, 1.6+Math.sin(now*4)*0.015, 0.05-back], H=(x,y,z)=>[h[0]+x,h[1]+y,h[2]+z];
+  limb(T([0,1.3,0]),T(H(0,-0.1,-0.02)),0.1,0.09,skin);                // 목
+  S(h,[0.15,0.17,0.155],skin); S(H(0,-0.07,0.025),[0.12,0.09,0.13],skin,O);
+  S(H(0,0.085,-0.03),[0.16,0.11,0.165],look.hair);
+  S(H(0,-0.01,0.16),0.028,shade(skin),0.008);
+  const hurt=e.stagger>0||e.flash>0||e.hp<=0;
   for(const s of [-1,1]){
-    draw(SPHERE,W([head[0]+s*0.065,head[1]+0.01,head[2]+0.155]),0.025,DARK);
-    const shoulder=[s*0.3+sway/2,1.32,-back/2], glove=glovePos(e,s,[0.2,1.38,0.32],[0.3,1.52,0.95]);
-    const elbow=mix(shoulder,glove,0.5); elbow[0]+=s*0.14; elbow[1]-=0.18;
-    limb(W(shoulder),W(elbow),0.085,skin); limb(W(elbow),W(glove),0.072,skin);
-    draw(SPHERE,W(glove),0.14,look.gear);
-    limb(W([s*0.13,0.75,0]),W([s*0.24,0.08,s*-0.1]),0.1,skin);
-    draw(SPHERE,W([s*0.24,0.07,s*-0.1+0.05]),[0.11,0.08,0.11],DARK);
+    S(H(s*0.155,0,0),[0.025,0.045,0.035],skin,0.008);
+    if(!hurt) S(H(s*0.058,0.012,0.14),[0.032,0.022,0.018],WHITE,0.006);
+    S(H(s*0.052,0.012,0.158),hurt?[0.04,0.008,0.01]:0.012,INK,0,-1);
+    for(const i of [0,1,2]) S(H(s*(0.028+i*0.025),0.045+i*0.011,0.155-i*0.006),0.013,look.hair,0,-1);   // 눈썹
   }
-  draw(SPHERE,W([sway/2,1.17,-back/2]),0.29,skin);
-  draw(SPHERE,W([0,0.98,0]),0.23,skin);
-  draw(SPHERE,W([0,0.78,0]),[0.27,0.2,0.27],look.gear);
+  S(H(0,-0.085,0.147),[0.045,e.stamina<30||hurt?0.022:0.007,0.012],INK,0,-1);
+  // 몸통: 승모근, 가슴, 복근, 벨트, 트렁크
+  S([sway/2,1.22,-back/2-0.02],[0.27,0.19,0.18],skin);
+  for(const s of [-1,1]){
+    S([s*0.13+sway/2,1.34,-back/2],[0.14,0.07,0.11],skin);
+    S([s*0.115+sway/2,1.22,0.115-back/2],[0.12,0.09,0.08],skin,0.008);
+    for(const i of [0,1,2]) S([s*0.052,1.075-i*0.07,0.155-i*0.008],[0.042,0.027,0.012],shade(skin),0);
+  }
+  S([0,0.99,0],[0.19,0.19,0.15],skin);
+  S([0,0.87,0],[0.21,0.055,0.175],WHITE);
+  S([0,0.77,0],[0.24,0.15,0.2],look.gear,O,0.15);
+  for(const s of [-1,1]){
+    const sh=T([s*0.31+sway/2,1.33,-back/2]), glove=W(glovePos(e,s,[0.2,1.38,0.32],[0.3,1.52,0.95]));
+    // 팔꿈치: 팔 길이를 일정하게 유지
+    const mid=mix(sh,glove,0.5), d=Math.hypot(glove[0]-sh[0],glove[1]-sh[1],glove[2]-sh[2]), k=Math.sqrt(Math.max(0,0.16-d*d/4));
+    const out=W([s,1.33,0]), c=W([0,1.33,0]);
+    const elbow=[mid[0]+(out[0]-c[0])*k*0.5, mid[1]-k*0.85, mid[2]+(out[2]-c[2])*k*0.5];
+    draw(SPHERE,sh,0.105,skin,O);
+    limb(sh,elbow,0.08,0.06,skin,0.025); limb(elbow,glove,0.068,0.05,skin,0.014);
+    drawGlove(glove,elbow,look.gear,0.135,O); trail(e,s,glove,0.11);
+    // 다리: 이동하면 발을 번갈아 딛고, 점프하면 무릎을 접음
+    const step=Math.sin(now*11+(s>0?Math.PI:0))*g.w, tuck=e.y>0?0.2:0;
+    const hip=[s*0.12,0.72,0], foot=[s*0.23,0.09+tuck+Math.max(0,step)*0.09,-s*0.1+step*0.14-tuck*0.5];
+    const knee=mix(hip,foot,0.5); knee[2]+=0.07+tuck*0.6;
+    limb(W(hip),W(knee),0.105,0.07,skin,0.015); limb(W(knee),W(foot),0.072,0.05,skin,0.022);
+    limb(W(hip),W(mix(hip,knee,0.45)),0.125,0.11,look.gear);
+    draw(SPHERE,W([foot[0],foot[1]+0.07,foot[2]]),0.075,WHITE,O);
+    draw(SPHERE,W([foot[0],foot[1],foot[2]+0.05]),[0.09,0.075,0.13],look.gear,O,0.2);
+  }
+  if(e.groggy>0) for(let i=0;i<3;i++){ const q=now*5+i*2.1; draw(LOW,W(H(Math.cos(q)*0.25,0.25,Math.sin(q)*0.25)),0.035,[1,0.9,0.2],0.01,-1); }
+  if(e.exhausted) for(const s of [-1,1]){ const q=(now*1.4+(s>0?0.5:0))%1; draw(LOW,W(H(s*(0.18+q*0.1),0.08-q*0.25,0.08)),[0.018,0.028,0.018],[0.55,0.85,1],0.006,-1); }
+}
+// ---------- 관중 ----------
+let cheer=0, lastRoar=0, gfxPrev={}, hits=[], hitDir=0;
+function roar(vol,len){
+  const now=performance.now()/1000; if(!audio||now-lastRoar<0.35) return; lastRoar=now;
+  const n=audio.sampleRate*len|0, buf=audio.createBuffer(1,n,audio.sampleRate), data=buf.getChannelData(0);
+  for(let i=0;i<n;i++) data[i]=(Math.random()*2-1)*Math.sin(Math.PI*i/n)*(0.75+0.25*Math.sin(i/n*40));
+  const src=audio.createBufferSource(), bp=audio.createBiquadFilter(), gn=audio.createGain();
+  src.buffer=buf; bp.type="bandpass"; bp.frequency.value=850; bp.Q.value=0.9; gn.gain.value=vol;
+  src.connect(bp); bp.connect(gn); gn.connect(audio.destination); src.start();
+}
+function excite(v){ cheer=Math.max(cheer,v); roar(0.15+v*0.45,0.5+v*1.3); }
+function drawCrowd(){
+  const now=performance.now()/1000, rows=isMobile?2:3, R=CFG.ring+1.5;
+  draw(BOX,[0,-0.95,0],[11,0.1,11],[0.07,0.08,0.15]);
+  for(let row=0;row<rows;row++) for(let side=0;side<4;side++) for(let i=-6;i<=6;i++){
+    const seed=i*7.3+row*13.1+side*29.7, u=i*0.68+row*0.3, v=R+row*0.85;
+    const x=side<2?u:(side===2?v:-v), z=side<2?(side?v:-v):u;
+    const y=-0.55+row*0.42+(cheer>0.02?Math.abs(Math.sin(now*9+seed))*0.22*cheer:Math.sin(now*1.7+seed)*0.015);
+    const c=[0.25+0.2*Math.abs(Math.sin(seed)),0.2+0.15*Math.abs(Math.sin(seed*2)),0.35+0.25*Math.abs(Math.cos(seed))];
+    draw(LOW,[x,y+0.55,z],[0.25,0.34,0.25],c,row?0:0.02);
+    draw(LOW,[x,y+1,z],0.15,[0.55,0.4,0.36],row?0:0.02);
+    if(cheer>0.3) for(const s of [-0.25,0.25]) draw(LOW,side<2?[x+s,y+1.15,z]:[x,y+1.15,z+s],[0.07,0.17,0.07],c);
+  }
+}
+// ---------- 타격 이펙트 (실제 타격 때만 호출) ----------
+function impact(mine,guard,dmg,type){
+  hitDir={ jab:-0.35, straight:0.35, hook:1 }[type]||0;
+  hits.push({ t:performance.now(), mine, guard, pow:Math.min(1,dmg/18) });
+  excite(guard?0.15:0.3+Math.min(1,dmg/18)*0.5);
+}
+const fx2=document.getElementById("fx2");
+function drawImpacts(){
+  const c=fx2.getContext("2d"), W_=innerWidth, H_=innerHeight, now=performance.now();
+  if(fx2.width!==W_||fx2.height!==H_){ fx2.width=W_; fx2.height=H_; }
+  c.clearRect(0,0,W_,H_);
+  hits=hits.filter(q=>now-q.t<240);
+  if(state==="intro") return;
+  for(const q of hits){
+    const u=(now-q.t)/240, heavy=!q.guard&&q.pow>0.8;
+    let x=W_*(0.5-hitDir*0.22), y=H_*0.62;
+    if(!q.mine && lastVP){
+      const m=lastVP, p=[enemy.x,1.55,enemy.z], at=i=>m[i]*p[0]+m[i+4]*p[1]+m[i+8]*p[2]+m[i+12], w=at(3);
+      if(w>0){ x=(at(0)/w+1)/2*W_+hitDir*H_*0.06; y=(1-at(1)/w)/2*H_; }
+    }
+    const R=H_*(q.guard?0.05:0.07+q.pow*0.09)*(0.6+u*0.7);
+    c.globalAlpha=1-u*u; c.lineJoin="round"; c.lineWidth=2.5; c.strokeStyle="#0a0814";
+    if(q.guard){ c.strokeStyle="#9fd4ff"; c.lineWidth=7; c.beginPath(); c.arc(x,y,R*1.3,0,7); c.stroke(); continue; }
+    for(const [k,col] of [[1,"#fff"],[0.55,"#ffe14a"]]){
+      c.beginPath();
+      for(let i=0;i<22;i++){ const a=i/22*Math.PI*2, r=R*k*(i%2?0.45:1); c.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r); }
+      c.closePath(); c.fillStyle=col; c.globalAlpha=(1-u)*0.85; c.fill(); c.stroke();
+    }
+    c.globalAlpha=1-u; c.strokeStyle="#fff"; c.lineWidth=3; c.beginPath(); c.arc(x,y,R*(1.2+u),0,7); c.stroke();
+    if(heavy||q.mine){
+      c.strokeStyle=q.mine?"#ff5a5f":"#fff"; const far=Math.hypot(W_,H_)/2;
+      c.beginPath();
+      for(let i=0;i<28;i++){ const a=i*2.4, r=far*(0.68+(i%4)*0.06); c.moveTo(W_/2+Math.cos(a)*r,H_/2+Math.sin(a)*r); c.lineTo(W_/2+Math.cos(a)*far,H_/2+Math.sin(a)*far); }
+      c.stroke();
+    }
+  }
+  c.globalAlpha=1;
+}
+function watchCrowd(){          // 그로기·탈진·KO 진입 순간에 관중 반응
+  const cur={ pg:player.groggy>0, eg:enemy.groggy>0, pe:player.exhausted, ee:enemy.exhausted, ko:state==="ko" };
+  for(const k in cur) if(cur[k]&&!gfxPrev[k]) excite(k==="ko"?1:0.7);
+  gfxPrev=cur; cheer=Math.max(0,cheer-(state==="ko"?0.003:0.012));
 }
 // 소개 화면: 나는 왼쪽 위, 상대는 오른쪽 아래에서 차례로 등장
 function renderIntro(w,h){
@@ -471,7 +624,11 @@ function renderIntro(w,h){
 }
 function drawRing(){
   const R=CFG.ring+0.3;
-  draw(BOX,[0,-0.1,0],[R,0.1,R],[0.72,0.74,0.8]);
+  drawCrowd();
+  [[1.5,[0.16,0.25,0.6]],[1.3,[0.93,0.94,0.98]],[0.75,[0.85,0.16,0.2]],[0.62,[0.93,0.94,0.98]]].forEach(([r,c],i)=>draw(SPHERE,[0,0.001*i,0],[r,0.001,r],c,0,-1));
+  for(const f of [player,enemy]) draw(SPHERE,[f.x,0.008,f.z],[0.42-f.y*0.15,0.002,0.42-f.y*0.15],[0.36,0.38,0.55],0,-1);
+  for(const x of [-R,R]) for(const z of [-R,R]) draw(SPHERE,[x,1.55,z],0.14,x*z>0?RED:BLUE,0.02,0.4);
+  draw(BOX,[0,-0.1,0],[R,0.1,R],[0.76,0.78,0.86]);
   draw(BOX,[0,-0.5,0],[R+0.2,0.3,R+0.2],[0.12,0.2,0.45]);
   for(const x of [-R,R]) for(const z of [-R,R]) draw(BOX,[x,0.75,z],[0.09,0.75,0.09],x*z>0?RED:BLUE);
   [[0.55,RED],[0.95,WHITE],[1.35,BLUE]].forEach(([h,c])=>{
@@ -499,14 +656,17 @@ function render(){
   const eye=[p.x-f[1]*push*0.25-f[0]*back+j(), 1.6+p.y*(1-down)-down*1.35+j(), p.z+f[0]*push*0.25-f[1]*back+j()];
   setCamera(eye,f, -0.08+k*p.power*0.12+down*1.55, push*0.3+down*0.2); drawRing();
   if(p.hp<=0) drawCeiling(); drawEnemy();
-  for(const q of sparks) draw(SPHERE,q.p,0.012+q.life*0.07,WHITE);
+  for(const q of sparks) draw(LOW,q.p,0.012+q.life*0.07,WHITE,0.008,-1);
   // 1인칭 팔과 글러브: 카메라 기준 좌표
   const C=([x,y,z])=>[eye[0]-f[1]*x+f[0]*z, eye[1]+y, eye[2]+f[0]*x+f[1]*z];
   gl.clear(gl.DEPTH_BUFFER_BIT);
   for(const s of p.hp<=0?[]:[-1,1]){
-    const g=glovePos(p,s,[0.27,-0.3,0.58],[0.4,-0.13,1.15]);
-    limb(C([s*0.42,-0.65,0.25]),C(g),0.06,INTRO.fighters[0].skin);
-    draw(SPHERE,C(g),0.1,INTRO.fighters[0].gear);
+    const g=C(glovePos(p,s,[0.27,-0.3,0.58],[0.4,-0.13,1.15]));
+    const act=p.attack&&(p.attack.type==="jab"?s<0:s>0)?reach(p):0;       // 어깨가 함께 전진
+    const sh=C([s*(0.42-act*0.1),-0.65,0.2+act*0.35]), el=mix(sh,g,0.5); el[1]-=0.08*(1-act);
+    const skin=INTRO.fighters[0].skin;
+    limb(sh,el,0.085,0.06,skin,0.022,0.006); limb(el,g,0.065,0.045,skin,0.012,0.006);
+    drawGlove(g,el,INTRO.fighters[0].gear,0.095,0.006); trail(p,s,g,0.06);
   }
 }
 
@@ -586,7 +746,7 @@ function loop(now){
     updateSparks(dt);
     if(player.hp<=0||enemy.hp<=0) finish();
   }
-  render(); updateUI();
+  watchCrowd(); render(); drawImpacts(); updateUI();
   requestAnimationFrame(loop);
 }
 reset();
@@ -822,13 +982,13 @@ function mpApplyMe(S) {                                   // 서버가 계산한
   p.hp = S.hp; p.stamina = S.st; p.exhausted = !!S.ex; p.stun = S.stun; p.groggy = S.gr; p.flash = S.fl;
   p.stagger = S.sg; p.staggerMax = S.sm || 1; p.power = S.pw; p.side = S.sd; p.y = S.y; p.vy = S.vy;
   if (S.stun > 0) p.attack = null;                        // 맞으면 공격 중단
-  if (S.at && (!p.attack || p.attack.type !== TY[S.at])) p.attack = { type: TY[S.at], t: S.atT, done: true, chain: false };
+  if (S.at && (!p.attack || p.attack.type !== TY[S.at])) p.attack = { type: TY[S.at], t: S.atT, done: true, chain: false, echo: true };
 }
 function mpEvent(e) {                                     // 서버 이벤트 → 기존 효과음/파편/화면 흔들림
   if (e.k === "sw") { if (e.i !== mp.you) noise(0.12, 600, 0.12); return; }
   const mine = e.d === mp.you;
-  if (e.g) { sound(180, 0.08); noise(0.06, 3500, 0.5); shake = 0.04; if (!mine) burst(5); return; }
-  noise(0.08 + e.dm * 0.006, 1800, 0.9); if (!mine) burst(6 + e.dm);
+  if (e.g) { sound(180, 0.08); noise(0.06, 3500, 0.5); shake = 0.04; impact(mine, true, 4, TY[e.ty]); if (!mine) burst(5); return; }
+  noise(0.08 + e.dm * 0.006, 1800, 0.9); impact(mine, false, e.dm, TY[e.ty]); if (!mine) burst(6 + e.dm);
   sound(e.ty === 3 ? 70 : 110, 0.18); shake = e.dm * (mine ? 0.012 : 0.006);
 }
 
