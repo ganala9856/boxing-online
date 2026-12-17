@@ -552,8 +552,8 @@ function drawModel(e,W,look,sway,back){
     return [...x, ...y, x[1]*y[2]-x[2]*y[1], x[2]*y[0]-x[0]*y[2], x[0]*y[1]-x[1]*y[0]];
   };
   const S=(p,r,c,line=O,gl_=0)=>draw(SPHERE,T(p),r,c,line,gl_,R(T,p));
-  const h=[sway, 1.535+Math.sin(now*4)*0.015, 0.05-back], H=(x,y,z)=>[h[0]+x,h[1]+y,h[2]+z];
-  const HR=0.165;                                                      // 머리: 구 하나
+  const h=[sway, 1.56+Math.sin(now*4)*0.015, 0.05-back], H=(x,y,z)=>[h[0]+x,h[1]+y,h[2]+z];
+  const HR=0.195;                                                      // 머리: 구 하나
   S(h,HR,skin);
   // 얼굴: 머리 표면에 붙는 단순한 그림 (점 눈 + 선 입)
   const face=[];
@@ -573,33 +573,33 @@ function drawModel(e,W,look,sway,back){
   const hurt=e.stagger>0||e.flash>0||e.hp<=0;
   for(const s of [-1,1]){
     if(hurt) stroke([[s*0.082,0.055],[s*0.038,0.03],[s*0.082,0.005]],0.008);   // > <
-    else oval(s*0.058,0.03,0.019,0.029);
+    else oval(s*0.068,0.035,0.026,0.026);
   }
-  if(hurt||e.stamina<30) oval(0,-0.068,0.032,0.026);
-  else stroke([-3,-2,-1,0,1,2,3].map(i=>[i*0.014,-0.068+i*i*0.0016]),0.007);
+  if(hurt||e.stamina<30) oval(0,-0.078,0.018,0.018);
+  else stroke([-3,-2,-1,0,1,2,3].map(i=>[i*0.0075,-0.078+i*i*0.0009]),0.006);
   drawDyn(face,INK,0,-1);
   // 몸통: 승모근, 벨트, 트렁크
-  S([sway/2,1.22,-back/2-0.02],[0.27,0.19,0.18],skin);
+  S([sway/2,1.22,-back/2-0.02],[0.21,0.18,0.14],skin);
   for(const s of [-1,1]){
-    S([s*0.13+sway/2,1.34,-back/2],[0.14,0.07,0.11],skin);
+    S([s*0.1+sway/2,1.34,-back/2],[0.11,0.065,0.09],skin);
   }
-  S([0,0.99,0],[0.19,0.19,0.15],skin);
-  S([0,0.87,0],[0.21,0.055,0.175],WHITE);
-  S([0,0.77,0],[0.24,0.15,0.2],look.gear,O,0.15);
+  S([0,0.99,0],[0.15,0.19,0.115],skin);
+  S([0,0.87,0],[0.17,0.055,0.135],WHITE);
+  S([0,0.77,0],[0.19,0.145,0.155],look.gear,O,0.15);
   for(const s of [-1,1]){
-    const sh=T([s*0.31+sway/2,1.33,-back/2]), glove=W(glovePos(e,s,[0.2,1.38,0.32],[0.3,1.52,0.95]));
+    const sh=T([s*0.25+sway/2,1.33,-back/2]), glove=W(glovePos(e,s,[0.2,1.38,0.32],[0.3,1.52,0.95]));
     // 팔꿈치: 팔 길이를 일정하게 유지
     const mid=mix(sh,glove,0.5), d=Math.hypot(glove[0]-sh[0],glove[1]-sh[1],glove[2]-sh[2]), k=Math.sqrt(Math.max(0,0.16-d*d/4));
     const out=W([s,1.33,0]), c=W([0,1.33,0]);
     const elbow=[mid[0]+(out[0]-c[0])*k*0.5, mid[1]-k*0.85, mid[2]+(out[2]-c[2])*k*0.5];
-    limb([sh,elbow,glove],[[0.1,0.064,0.018],[0.064,0.05,0.016]],skin);
+    limb([sh,elbow,glove],[[0.082,0.058,0.014],[0.058,0.047,0.013]],skin);
     drawGlove(glove,elbow,look.gear,0.135,O); trail(e,s,glove,0.11);
     // 다리: 이동하면 발을 번갈아 딛고, 점프하면 무릎을 접음
     const step=Math.sin(now*11+(s>0?Math.PI:0))*g.w, tuck=e.y>0?0.2:0;
-    const hip=[s*0.12,0.72,0], foot=[s*0.23,0.09+tuck+Math.max(0,step)*0.09,-s*0.1+step*0.14-tuck*0.5];
+    const hip=[s*0.095,0.72,0], foot=[s*0.23,0.09+tuck+Math.max(0,step)*0.09,-s*0.1+step*0.14-tuck*0.5];
     const knee=mix(hip,foot,0.5); knee[2]+=0.07+tuck*0.6;
-    limb([W(hip),W(knee),W(foot)],[[0.105,0.071,0.015],[0.071,0.05,0.022]],skin);
-    limb([W(hip),W(mix(hip,knee,0.45))],[[0.125,0.11]],look.gear);
+    limb([W(hip),W(knee),W(foot)],[[0.09,0.064,0.012],[0.064,0.047,0.018]],skin);
+    limb([W(hip),W(mix(hip,knee,0.45))],[[0.102,0.092]],look.gear);
     draw(SPHERE,W([foot[0],foot[1]+0.07,foot[2]]),0.075,WHITE,O);
     const shoe=[foot[0],foot[1],foot[2]+0.05];
     draw(SPHERE,W(shoe),[0.09,0.075,0.13],look.gear,O,0.2,R(W,shoe));
