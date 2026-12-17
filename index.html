@@ -202,8 +202,8 @@ if (!gl) document.getElementById("title").textContent = "이 브라우저는 Web
 function shader(type, src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); return s; }
 const prog = gl.createProgram();
 gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
-attribute vec3 p,n; uniform mat4 vp; uniform vec3 at,size; uniform float grow; uniform vec3 cam; varying vec3 vn,vw;
-void main(){ vn=normalize(n/size); vw=p*(size+grow)+at; if(grow>0.0) vw+=normalize(vw-cam)*0.08; gl_Position=vp*vec4(vw,1.0); }`));
+attribute vec3 p,n; uniform mat4 vp; uniform mat3 rot; uniform vec3 at,size; uniform float grow,flex; uniform vec3 cam; varying vec3 vn,vw;
+void main(){ vn=rot*normalize(n/size); vw=flex>0.5?p+n*grow:rot*(p*(size+grow))+at; if(grow>0.0) vw+=normalize(vw-cam)*0.08; gl_Position=vp*vec4(vw,1.0); }`));
 gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
 precision mediump float; uniform vec3 color,eye; uniform float ink,gloss; varying vec3 vn,vw;
 void main(){
@@ -218,7 +218,7 @@ void main(){
 }`));
 gl.linkProgram(prog); gl.useProgram(prog);
 const loc = { p:gl.getAttribLocation(prog,"p"), n:gl.getAttribLocation(prog,"n") };
-for (const u of ["vp","at","size","color","grow","ink","gloss","eye","cam"]) loc[u]=gl.getUniformLocation(prog,u);
+for (const u of ["vp","at","size","color","grow","ink","gloss","eye","cam","flex","rot"]) loc[u]=gl.getUniformLocation(prog,u);
 
 function mesh(data){               // data: [x,y,z,nx,ny,nz, ...]
   const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b);
@@ -243,7 +243,9 @@ function boxData(){
 const LOW=mesh(sphereData(7)), SPHERE=mesh(sphereData(14)), BOX=mesh(boxData());
 let bound=null, lastVP=null;
 // line: 외곽선 두께(구 전용), gloss: 광택(음수면 명암 없는 단색)
-function draw(m, at, size, color, line=0, gloss=0){
+const NOROT=[1,0,0, 0,1,0, 0,0,1];
+function draw(m, at, size, color, line=0, gloss=0, rot=NOROT){
+  gl.uniformMatrix3fv(loc.rot,false,rot);
   if(bound!==m){
     bound=m; gl.bindBuffer(gl.ARRAY_BUFFER,m.b);
     gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,24,0);
@@ -257,6 +259,14 @@ function draw(m, at, size, color, line=0, gloss=0){
     gl.drawArrays(gl.TRIANGLES,0,m.count); gl.disable(gl.CULL_FACE);
   }
   gl.uniform1f(loc.grow,0); gl.uniform1f(loc.ink,0); gl.drawArrays(gl.TRIANGLES,0,m.count);
+}
+// 매 프레임 모양이 바뀌는 메시 (팔다리, 얼굴). 정점은 월드 좌표
+const DYN={ b:gl.createBuffer(), count:0 };
+function drawDyn(data, color, line=0, gloss=0){
+  gl.bindBuffer(gl.ARRAY_BUFFER,DYN.b);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);
+  DYN.count=data.length/6; bound=null;
+  gl.uniform1f(loc.flex,1); draw(DYN,[0,0,0],1,color,line,gloss); gl.uniform1f(loc.flex,0);
 }
 // eye에서 수평 방향 f를 바라보는 카메라 (원근 투영 x 뷰 행렬)
 function setCamera(eye, f, pitch, roll, aspect=cv.height/cv.width){
@@ -436,10 +446,47 @@ $("introBg").onclick=cv.onclick=()=>beginFight();
 /* ========== 6. 모델링과 장면 ========== */
 const SKIN=[0.85,0.6,0.45], BLUE=[0.15,0.35,0.85], RED=[0.85,0.1,0.12], DARK=[0.12,0.1,0.1], WHITE=[0.95,0.95,0.95];
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
-function limb(a,b,r0,r1,color,bulge=0,line=0.014){
-  for(let i=0;i<=7;i++){ const t=i/7; draw(SPHERE,mix(a,b,t),r0+(r1-r0)*t+bulge*Math.sin(Math.PI*t),color,line); }
+// 팔다리: 점들(어깨-팔꿈치-손 등)을 잇는 하나의 튜브. 관절은 곡선으로 꺾이고 양 끝은 둥글게 닫힘
+// segs: 구간별 [시작 굵기, 끝 굵기, 가운데 불룩한 정도]
+function limb(pts, segs, color, line=0.014){
+  const sub3=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const unit=a=>{ const l=Math.hypot(...a)||1; return [a[0]/l,a[1]/l,a[2]/l]; };
+  const rad=(i,t)=>{ const [a,b,c=0]=segs[i]; return a+(b-a)*t+c*Math.sin(Math.PI*t); };
+  const path=[], N=10, F=0.28, last=segs.length-1;     // F: 관절을 둥글리는 구간 비율
+  for(let i=0;i<=last;i++){
+    const t0=i?F:0, t1=i<last?1-F:1;
+    for(let k=0;k<=N;k++){ const t=t0+(t1-t0)*k/N; path.push({ p:mix(pts[i],pts[i+1],t), r:rad(i,t) }); }
+    if(i<last){
+      const A=mix(pts[i],pts[i+1],1-F), B=pts[i+1], C=mix(pts[i+1],pts[i+2],F), ra=rad(i,1-F), rb=rad(i+1,F);
+      for(let k=1;k<N;k++){ const u=k/N; path.push({ p:mix(mix(A,B,u),mix(B,C,u),u), r:ra+(rb-ra)*u }); }
+    }
+  }
+  const rings=[], n=path.length;
+  let U=null, first=null, T=null;
+  for(let i=0;i<n;i++){
+    T=unit(sub3(path[Math.min(n-1,i+1)].p, path[Math.max(0,i-1)].p));
+    if(!U) U=cross(T, Math.abs(T[1])<0.9?[0,1,0]:[1,0,0]);
+    const k=U[0]*T[0]+U[1]*T[1]+U[2]*T[2]; U=unit(U.map((v,j)=>v-T[j]*k));
+    const f={ ...path[i], T, U, V:cross(T,U), a:0 };
+    if(!first) first=f;
+    rings.push(f);
+  }
+  const end=rings[n-1], head=[], tail=[];
+  for(let k=1;k<=5;k++){ const a=Math.PI/2*k/5; head.unshift({ ...first, a:-a }); tail.push({ ...end, a }); }
+  const all=[...head,...rings,...tail], M=16, out=[];
+  const vert=(g,j)=>{
+    const q=Math.PI*2*j/M, c=Math.cos(g.a), s=Math.sin(g.a);
+    const d=[0,1,2].map(x=>(g.U[x]*Math.cos(q)+g.V[x]*Math.sin(q))*c+g.T[x]*s);
+    out.push(g.p[0]+d[0]*g.r, g.p[1]+d[1]*g.r, g.p[2]+d[2]*g.r, ...d);
+  };
+  for(let i=0;i+1<all.length;i++) for(let j=0;j<M;j++){
+    const A=all[i], B=all[i+1];
+    vert(A,j);vert(B,j+1);vert(B,j); vert(A,j);vert(A,j+1);vert(B,j+1);
+  }
+  drawDyn(out,color,line);
 }
-const INK=[0.06,0.04,0.08], shade=c=>c.map(v=>v*0.82);
+const INK=[0.06,0.04,0.08];
 function drawGlove(at,from,color,r,line){
   const dx=from[0]-at[0], dy=from[1]-at[1], dz=from[2]-at[2], l=Math.hypot(dx,dy,dz)||1;
   const back=k=>[at[0]+dx/l*k, at[1]+dy/l*k, at[2]+dz/l*k];
@@ -497,26 +544,44 @@ function drawModel(e,W,look,sway,back){
   const moved=Math.hypot(e.x-g.x,e.z-g.z)||0; g.x=e.x; g.z=e.z; g.w+=((moved>0.004?1:0)-g.w)*0.2;
   const a=e.attack, tw=a?reach(e)*(a.type==="jab"?-0.3:a.type==="hook"?0.65:0.45):0;   // 상체 회전
   const T=([x,y,z])=>W([x*Math.cos(tw), y, z+x*Math.sin(tw)]);
-  const S=(p,r,c,line=O,gl_=0)=>draw(SPHERE,T(p),r,c,line,gl_);
-  const h=[sway, 1.6+Math.sin(now*4)*0.015, 0.05-back], H=(x,y,z)=>[h[0]+x,h[1]+y,h[2]+z];
-  limb(T([0,1.3,0]),T(H(0,-0.1,-0.02)),0.1,0.09,skin);                // 목
-  S(h,[0.15,0.17,0.155],skin); S(H(0,-0.07,0.025),[0.12,0.09,0.13],skin,O);
-  S(H(0,0.085,-0.03),[0.16,0.11,0.165],look.hair);
-  S(H(0,-0.01,0.16),0.028,shade(skin),0.008);
+  // 좌표 변환 F가 p 위치에서 돌아간 만큼 구(타원체)도 함께 회전
+  const R=(F,p)=>{
+    const o=F(p), d=i=>F(p.map((v,j)=>j===i?v+0.01:v)).map((v,k)=>v-o[k]);
+    const unit=a=>{ const l=Math.hypot(...a)||1; return a.map(v=>v/l); };
+    const y=unit(d(1)); let x=d(0); const k=x[0]*y[0]+x[1]*y[1]+x[2]*y[2]; x=unit(x.map((v,i)=>v-y[i]*k));
+    return [...x, ...y, x[1]*y[2]-x[2]*y[1], x[2]*y[0]-x[0]*y[2], x[0]*y[1]-x[1]*y[0]];
+  };
+  const S=(p,r,c,line=O,gl_=0)=>draw(SPHERE,T(p),r,c,line,gl_,R(T,p));
+  const h=[sway, 1.535+Math.sin(now*4)*0.015, 0.05-back], H=(x,y,z)=>[h[0]+x,h[1]+y,h[2]+z];
+  const HR=0.165;                                                      // 머리: 구 하나
+  S(h,HR,skin);
+  // 얼굴: 머리 표면에 붙는 단순한 그림 (점 눈 + 선 입)
+  const face=[];
+  const on=(x,y)=>{ const R=HR+0.003; return T(H(x,y,Math.sqrt(Math.max(0,R*R-x*x-y*y)))); };
+  const vtx=([x,y])=>{ const p=on(x,y), o=T(h); face.push(...p,p[0]-o[0],p[1]-o[1],p[2]-o[2]); };
+  const oval=(cx,cy,rx,ry)=>{
+    const P=(k,i)=>[cx+Math.cos(i*Math.PI/10)*rx*k/3, cy+Math.sin(i*Math.PI/10)*ry*k/3];
+    for(let k=0;k<3;k++) for(let i=0;i<20;i++) for(const v of [P(k,i),P(k+1,i),P(k+1,i+1),P(k,i),P(k+1,i+1),P(k,i+1)]) vtx(v);
+  };
+  const stroke=(pts,w)=>{
+    for(let i=0;i+1<pts.length;i++){
+      const [a,b]=[pts[i],pts[i+1]], l=Math.hypot(b[0]-a[0],b[1]-a[1]), nx=-(b[1]-a[1])/l*w, ny=(b[0]-a[0])/l*w;
+      for(const v of [[a[0]+nx,a[1]+ny],[a[0]-nx,a[1]-ny],[b[0]-nx,b[1]-ny],[a[0]+nx,a[1]+ny],[b[0]-nx,b[1]-ny],[b[0]+nx,b[1]+ny]]) vtx(v);
+    }
+    for(const [x,y] of pts) oval(x,y,w,w);
+  };
   const hurt=e.stagger>0||e.flash>0||e.hp<=0;
   for(const s of [-1,1]){
-    S(H(s*0.155,0,0),[0.025,0.045,0.035],skin,0.008);
-    if(!hurt) S(H(s*0.058,0.012,0.14),[0.032,0.022,0.018],WHITE,0.006);
-    S(H(s*0.052,0.012,0.158),hurt?[0.04,0.008,0.01]:0.012,INK,0,-1);
-    for(const i of [0,1,2]) S(H(s*(0.028+i*0.025),0.045+i*0.011,0.155-i*0.006),0.013,look.hair,0,-1);   // 눈썹
+    if(hurt) stroke([[s*0.082,0.055],[s*0.038,0.03],[s*0.082,0.005]],0.008);   // > <
+    else oval(s*0.058,0.03,0.019,0.029);
   }
-  S(H(0,-0.085,0.147),[0.045,e.stamina<30||hurt?0.022:0.007,0.012],INK,0,-1);
-  // 몸통: 승모근, 가슴, 복근, 벨트, 트렁크
+  if(hurt||e.stamina<30) oval(0,-0.068,0.032,0.026);
+  else stroke([-3,-2,-1,0,1,2,3].map(i=>[i*0.014,-0.068+i*i*0.0016]),0.007);
+  drawDyn(face,INK,0,-1);
+  // 몸통: 승모근, 벨트, 트렁크
   S([sway/2,1.22,-back/2-0.02],[0.27,0.19,0.18],skin);
   for(const s of [-1,1]){
     S([s*0.13+sway/2,1.34,-back/2],[0.14,0.07,0.11],skin);
-    S([s*0.115+sway/2,1.22,0.115-back/2],[0.12,0.09,0.08],skin,0.008);
-    for(const i of [0,1,2]) S([s*0.052,1.075-i*0.07,0.155-i*0.008],[0.042,0.027,0.012],shade(skin),0);
   }
   S([0,0.99,0],[0.19,0.19,0.15],skin);
   S([0,0.87,0],[0.21,0.055,0.175],WHITE);
@@ -527,17 +592,17 @@ function drawModel(e,W,look,sway,back){
     const mid=mix(sh,glove,0.5), d=Math.hypot(glove[0]-sh[0],glove[1]-sh[1],glove[2]-sh[2]), k=Math.sqrt(Math.max(0,0.16-d*d/4));
     const out=W([s,1.33,0]), c=W([0,1.33,0]);
     const elbow=[mid[0]+(out[0]-c[0])*k*0.5, mid[1]-k*0.85, mid[2]+(out[2]-c[2])*k*0.5];
-    draw(SPHERE,sh,0.105,skin,O);
-    limb(sh,elbow,0.08,0.06,skin,0.025); limb(elbow,glove,0.068,0.05,skin,0.014);
+    limb([sh,elbow,glove],[[0.1,0.064,0.018],[0.064,0.05,0.016]],skin);
     drawGlove(glove,elbow,look.gear,0.135,O); trail(e,s,glove,0.11);
     // 다리: 이동하면 발을 번갈아 딛고, 점프하면 무릎을 접음
     const step=Math.sin(now*11+(s>0?Math.PI:0))*g.w, tuck=e.y>0?0.2:0;
     const hip=[s*0.12,0.72,0], foot=[s*0.23,0.09+tuck+Math.max(0,step)*0.09,-s*0.1+step*0.14-tuck*0.5];
     const knee=mix(hip,foot,0.5); knee[2]+=0.07+tuck*0.6;
-    limb(W(hip),W(knee),0.105,0.07,skin,0.015); limb(W(knee),W(foot),0.072,0.05,skin,0.022);
-    limb(W(hip),W(mix(hip,knee,0.45)),0.125,0.11,look.gear);
+    limb([W(hip),W(knee),W(foot)],[[0.105,0.071,0.015],[0.071,0.05,0.022]],skin);
+    limb([W(hip),W(mix(hip,knee,0.45))],[[0.125,0.11]],look.gear);
     draw(SPHERE,W([foot[0],foot[1]+0.07,foot[2]]),0.075,WHITE,O);
-    draw(SPHERE,W([foot[0],foot[1],foot[2]+0.05]),[0.09,0.075,0.13],look.gear,O,0.2);
+    const shoe=[foot[0],foot[1],foot[2]+0.05];
+    draw(SPHERE,W(shoe),[0.09,0.075,0.13],look.gear,O,0.2,R(W,shoe));
   }
   if(e.groggy>0) for(let i=0;i<3;i++){ const q=now*5+i*2.1; draw(LOW,W(H(Math.cos(q)*0.25,0.25,Math.sin(q)*0.25)),0.035,[1,0.9,0.2],0.01,-1); }
   if(e.exhausted) for(const s of [-1,1]){ const q=(now*1.4+(s>0?0.5:0))%1; draw(LOW,W(H(s*(0.18+q*0.1),0.08-q*0.25,0.08)),[0.018,0.028,0.018],[0.55,0.85,1],0.006,-1); }
@@ -693,7 +758,7 @@ function render(){
     const act=p.attack&&(p.attack.type==="jab"?s<0:s>0)?reach(p):0;       // 어깨가 함께 전진
     const sh=C([s*(0.42-act*0.1),-0.65,0.2+act*0.35]), el=mix(sh,g,0.5); el[1]-=0.08*(1-act);
     const skin=INTRO.fighters[0].skin;
-    limb(sh,el,0.085,0.06,skin,0.022,0.006); limb(el,g,0.065,0.045,skin,0.012,0.006);
+    limb([sh,el,g],[[0.085,0.062,0.022],[0.062,0.045,0.012]],skin,0.006);
     drawGlove(g,el,INTRO.fighters[0].gear,0.095,0.006); trail(p,s,g,0.06);
   }
 }
