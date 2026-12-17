@@ -572,11 +572,11 @@ function drawModel(e,W,look,sway,back){
   };
   const hurt=e.stagger>0||e.flash>0||e.hp<=0;
   for(const s of [-1,1]){
-    if(hurt) stroke([[s*0.082,0.055],[s*0.038,0.03],[s*0.082,0.005]],0.008);   // > <
-    else oval(s*0.068,0.035,0.026,0.026);
+    if(hurt) stroke([[s*0.058,0.062],[s*0.022,0.04],[s*0.058,0.018]],0.007);   // > <
+    else oval(s*0.036,0.04,0.018,0.018);
   }
-  if(hurt||e.stamina<30) oval(0,-0.078,0.018,0.018);
-  else stroke([-3,-2,-1,0,1,2,3].map(i=>[i*0.0075,-0.078+i*i*0.0009]),0.006);
+  if(hurt||e.stamina<30) oval(0,-0.048,0.055,0.036);
+  else stroke([-3,-2,-1,0,1,2,3].map(i=>[i*0.029,-0.064+i*i*0.0046]),0.009);
   drawDyn(face,INK,0,-1);
   // 몸통: 승모근, 벨트, 트렁크
   S([sway/2,1.22,-back/2-0.02],[0.21,0.18,0.14],skin);
