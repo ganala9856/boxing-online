@@ -552,8 +552,8 @@ function drawModel(e,W,look,sway,back){
     return [...x, ...y, x[1]*y[2]-x[2]*y[1], x[2]*y[0]-x[0]*y[2], x[0]*y[1]-x[1]*y[0]];
   };
   const S=(p,r,c,line=O,gl_=0)=>draw(SPHERE,T(p),r,c,line,gl_,R(T,p));
-  const h=[sway, 1.56+Math.sin(now*4)*0.015, 0.05-back], H=(x,y,z)=>[h[0]+x,h[1]+y,h[2]+z];
-  const HR=0.195;                                                      // 머리: 구 하나
+  const h=[sway, 1.545+Math.sin(now*4)*0.015, 0.05-back], H=(x,y,z)=>[h[0]+x,h[1]+y,h[2]+z];
+  const HR=0.178;                                                      // 머리: 구 하나
   S(h,HR,skin);
   // 얼굴: 머리 표면에 붙는 단순한 그림 (점 눈 + 선 입)
   const face=[];
