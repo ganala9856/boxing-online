@@ -1184,10 +1184,10 @@ function render(){
     if(nk){ const heat=Math.abs(pn); gc=mix(gc,pn>0?[1,0.92,0.55]:[1,0.45,0.08],heat*0.9); gr*=1+0.4*heat; nukeGlow(g,el,gr,heat,performance.now()/1000,-1); }
     drawGlove(g,el,gc,gr,0.006);
     { // 1인칭에서는 팔이 카메라 쪽으로 뻗어 기본 흰 띠가 글러브에 가려지므로, 손목 쪽에 눈에 보이는 흰 띠를 하나 더 그린다 (다른 캐릭터와 동일한 색)
-      const dx=el[0]-g[0], dy=el[1]-g[1], dz=el[2]-g[2], l=Math.hypot(dx,dy,dz)||1, k=gr*1.05;
+      const dx=el[0]-g[0], dy=el[1]-g[1], dz=el[2]-g[2], l=Math.hypot(dx,dy,dz)||1, k=gr*1.15;
       const yv=[dx/l,dy/l,dz/l]; let xv=[1,0,0]; const dd=xv[0]*yv[0]+xv[1]*yv[1]+xv[2]*yv[2]; xv=xv.map((v,i)=>v-yv[i]*dd); const xl=Math.hypot(...xv)||1; xv=xv.map(v=>v/xl);
       const zv=[xv[1]*yv[2]-xv[2]*yv[1], xv[2]*yv[0]-xv[0]*yv[2], xv[0]*yv[1]-xv[1]*yv[0]];       // 팔 방향이 띠의 얇은 축 → 손목 둘레에 수직
-      draw(SPHERE,[g[0]+yv[0]*k,g[1]+yv[1]*k,g[2]+yv[2]*k],[gr*0.9,gr*0.4,gr*0.9],[0.95,0.95,0.98],0.006,0,[...xv,...yv,...zv]);
+      draw(SPHERE,[g[0]+yv[0]*k,g[1]+yv[1]*k,g[2]+yv[2]*k],[gr*0.85,gr*0.6,gr*0.85],[0.95,0.95,0.98],0.006,0,[...xv,...yv,...zv]);
     }
     trail(p,s,g,nk?0.08:0.06);
   }
