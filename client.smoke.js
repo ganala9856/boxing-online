@@ -42,7 +42,7 @@ async function openClient() {
 }
 
 (async () => {
-  const server = spawn("node", [path.join(__dirname, "..", "server", "index.js")], { env: { ...process.env, PORT, DATA_DIR: DATA }, stdio: ["ignore", "pipe", "inherit"] });
+  const server = spawn("node", [path.join(__dirname, "..", "server", "index.js")], { env: { ...process.env, PORT, DATA_DIR: DATA, SINGLE_MIN_MS: "200" }, stdio: ["ignore", "pipe", "inherit"] });
   await new Promise(r => server.stdout.on("data", d => { if (String(d).includes("listening")) r(); }));
   try {
     const A = await openClient(), B = await openClient();
@@ -128,6 +128,32 @@ async function openClient() {
     ok(await A.until(() => A.text("authErr").includes("올바르지")), "로그인 실패 오류 메시지");
     A.type("inPw", "password123"); A.submit();
     ok(await A.until(() => A.vis("sMenu")) && A.text("mInfo").includes("2승"), "재로그인 시 저장된 파이터 데이터(전적) 로드");
+
+    console.log("기술 관리 / 보상");
+    ok(A.ev("NET.catalog && NET.catalog.skills.nuke && TY.length") === 5, "로그인 시 기술 데이터 수신, 공격 종류 목록에 핵주먹 포함");
+    A.click("mSkills");
+    ok(A.vis("sSkills") && A.text("kList").includes("???") && !A.text("kList").includes("핵주먹"), "기술 관리: 미획득 기술은 ??? 로 표시");
+    ok(A.d.querySelector("#kList button").disabled, "미획득 기술은 장착 버튼 비활성");
+    A.click("kBack");
+    A.ev("appMode='single'");
+    A.w.eval("tx({t:'single_start',enemy:'chulsu'})"); await sleep(400); A.w.eval("tx({t:'clear',enemy:'chulsu'})");
+    await sleep(300);
+    ok(!A.vis("sReward"), "김철수 처치: 보상 화면 없음");
+    A.w.eval("tx({t:'single_start',enemy:'matason'})"); await sleep(400); A.w.eval("tx({t:'clear',enemy:'matason'})");
+    ok(await A.until(() => A.vis("sReward")) && A.text("rwName") === "핵주먹" && A.text("rwNote").includes("마태손"), "① 마태손 처음 처치 → 핵주먹 획득 연출/메시지");
+    A.click("rwEquip");
+    ok(await A.until(() => A.ev("player.attackFor('hook')") === "nuke" || (A.ev("NET.fighter.skills.equipped.hook") === "nuke")), "획득 화면에서 바로 장착 → 훅 슬롯");
+    A.click("rwOk"); A.ev("appMode='menu'");
+    A.w.eval("applyAccountStats && applyAccountStats()");
+    ok(A.ev("player.attackFor('hook')") === "nuke" && A.ev("player.attackFor('jab')") === "jab", "플레이어 파이터 훅 슬롯만 핵주먹으로 대체 (J/K 그대로)");
+    A.w.eval("toSkills()");
+    ok(A.text("kList").includes("핵주먹") && A.text("kList").includes("해제") && A.text("kSlots").includes("핵주먹"), "기술 관리: 보유/장착 중 표시");
+    A.d.querySelector("#kList button").click();
+    ok(await A.until(() => A.ev("NET.fighter.skills.equipped.hook") === undefined) && A.text("kList").includes("장착"), "③ UI에서 해제 가능");
+    A.d.querySelector("#kList button").click();
+    ok(await A.until(() => A.ev("NET.fighter.skills.equipped.hook") === "nuke"), "③ UI에서 다시 장착 가능");
+    A.w.eval("tx({t:'single_start',enemy:'matason'})"); await sleep(400); A.w.eval("tx({t:'clear',enemy:'matason'})"); await sleep(300);
+    ok(A.ev("NET.fighter.skills.owned.length") === 1 && !A.vis("sReward"), "② 다시 처치해도 중복 획득/보상 화면 없음");
   } catch (e) { fail++; console.error(e); }
   console.log(`\n결과: ${pass} 통과, ${fail} 실패`);
   server.kill(); fs.rmSync(DATA, { recursive: true, force: true });
