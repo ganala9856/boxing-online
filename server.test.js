@@ -18,7 +18,7 @@ function ok(cond, name, extra) {
   if (cond) { pass++; console.log("  ✓", name); } else { fail++; console.log("  ✗", name, extra !== undefined ? JSON.stringify(extra) : ""); }
 }
 function startServer() {
-  server = spawn("node", [path.join(__dirname, "..", "server", "index.js")], { env: { ...process.env, PORT, DATA_DIR: DATA }, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn("node", [path.join(__dirname, "..", "server", "index.js")], { env: { ...process.env, PORT, DATA_DIR: DATA, SINGLE_MIN_MS: "300" }, stdio: ["ignore", "pipe", "inherit"] });
   return new Promise(res => server.stdout.on("data", d => { if (String(d).includes("listening")) res(); }));
 }
 const stopServer = () => new Promise(res => { server.on("exit", res); server.kill("SIGTERM"); });
@@ -74,6 +74,27 @@ async function main() {
     const hi = [{ mx: 0, mz: 0, g: 0, acts: ["hook"] }, { mx: 0, mz: 0, g: 0, acts: [] }];
     for (let i = 0; i < 70; i++) h.step(1 / 60, hi);
     ok(h.f[1].hp === 82 && h.f[1].groggy === 0, "훅 피해 18 (힘10×1.8)", h.f[1].hp);
+  }
+
+  console.log("\n기술 단위 검증 (슬롯 대체, 스태미나, 준비 모션 슈퍼아머)");
+  {
+    const sim = new Sim({ ...CFG.stats }, { ...CFG.stats }, { hook: "nuke" }, {});
+    ok(sim.f[0].attackFor("hook") === "nuke" && sim.f[0].attackFor("jab") === "jab" && sim.f[1].attackFor("hook") === "hook", "장착한 슬롯만 기술로 대체된다 (잽/스트레이트는 그대로)");
+    ok(sim.f[0].costOf("nuke") === sim.f[0].costOf("hook") && sim.f[0].damageOf("nuke") === 30, "핵주먹: 스태미나 소모 = 훅, 피해 = 힘 x3.0", [sim.f[0].costOf("nuke"), sim.f[0].damageOf("nuke")]);
+    const mk = () => { const g = new Sim({ ...CFG.stats }, { ...CFG.stats }, { hook: "nuke" }, {}); g.f[0].z = 0.5; g.f[1].z = -0.5; return g; };
+    const idle = { mx: 0, mz: 0, g: 0, acts: [] };
+    // 준비 모션 중(0.45초 이전) 피격: 공격이 유지되어 그대로 들어간다
+    let g = mk(); g.step(1 / 60, [{ ...idle, acts: ["hook"] }, { ...idle }]);
+    for (let i = 0; i < 6; i++) g.step(1 / 60, [{ ...idle }, { ...idle }]);
+    g.f[1].startAttack("jab");                                  // 0.1초 시점에 상대가 잽
+    for (let i = 0; i < 70; i++) g.step(1 / 60, [{ ...idle }, { ...idle }]);
+    ok(g.f[0].hp === 94 && g.f[1].hp === 70, "준비 모션 중 잽에 맞아도 핵주먹이 이어져 적중 (잽 6 / 핵주먹 30)", [g.f[0].hp, g.f[1].hp]);
+    // 준비가 끝난 뒤(0.45~0.60초) 피격: 평소처럼 취소
+    g = mk(); g.step(1 / 60, [{ ...idle, acts: ["hook"] }, { ...idle }]);
+    for (let i = 0; i < 21; i++) g.step(1 / 60, [{ ...idle }, { ...idle }]);
+    g.f[1].startAttack("jab");
+    for (let i = 0; i < 70; i++) g.step(1 / 60, [{ ...idle }, { ...idle }]);
+    ok(g.f[1].hp === 100 && g.f[0].hp === 94, "준비가 끝난 뒤 맞으면 공격이 취소된다", [g.f[0].hp, g.f[1].hp]);
   }
 
   await startServer();
@@ -201,15 +222,89 @@ async function main() {
   await kick; ok(true, "같은 계정의 기존 연결은 종료");
   kicked.catch(() => {});
 
+  console.log("\n기술 시스템: 적 처치 보상 / 장착");
+  {
+  const dora = await new Bot().connect(), evan = await new Bot().connect();
+  const dReg = await dora.req({ t: "register", name: "Dora", password: "password111" }, isT("auth_ok"));
+  await evan.req({ t: "register", name: "Evan", password: "password222" }, isT("auth_ok"));
+  ok(dReg.catalog && dReg.catalog.skills.nuke && dReg.catalog.types.join() === ",jab,straight,hook,nuke", "로그인 시 기술 데이터(catalog) 수신", dReg.catalog && dReg.catalog.types);
+  ok(dReg.fighter.skills && dReg.fighter.skills.owned.length === 0 && Object.keys(dReg.fighter.skills.equipped).length === 0, "처음에는 획득 기술도 장착도 없음", dReg.fighter.skills);
+  const isClear = m => m.t === "clear_ok" || m.t === "err";
+  const clearOf = async (bot, enemy, wait = 450) => { bot.tx({ t: "single_start", enemy }); await sleep(wait); return bot.req({ t: "clear", enemy }, isClear); };
+  const noTicket = await dora.req({ t: "clear", enemy: "chulsu" }, isClear);
+  ok(noTicket.t === "err", "경기 시작 기록 없이 처치를 알리면 거부", noTicket);
+  dora.tx({ t: "single_start", enemy: "chulsu" });
+  const tooSoon = await dora.req({ t: "clear", enemy: "chulsu" }, isClear);
+  ok(tooSoon.t === "err", "경기 시작 직후(최소 경기 시간 전)의 처치 기록은 거부", tooSoon);
+  const skip = await clearOf(dora, "matason");
+  ok(skip.t === "err" && /이전 상대/.test(skip.msg), "앞 상대(김철수)를 쓰러뜨리기 전에는 마태손 처치를 인정하지 않음", skip);
+  const c1 = await clearOf(dora, "chulsu");
+  ok(c1.t === "clear_ok" && c1.first && c1.reward === null && c1.fighter.skills.owned.length === 0, "① 김철수 처치: 고유 기술 없음, 처치 기록만 저장", c1);
+  const c2 = await clearOf(dora, "matason");
+  ok(c2.t === "clear_ok" && c2.first && c2.reward === "nuke" && c2.fighter.skills.owned.join() === "nuke", "① 마태손을 처음 처치하면 핵주먹 지급", c2);
+  const c3 = await clearOf(dora, "matason");
+  ok(c3.t === "clear_ok" && !c3.first && c3.reward === null && c3.fighter.skills.owned.length === 1, "② 다시 처치해도 중복 지급되지 않음", c3);
+  const bogus = await evan.req({ t: "equip", skill: "nuke" }, m => m.t === "fighter" || m.t === "err");
+  ok(bogus.t === "err" && /획득하지 않은/.test(bogus.msg), "③ 획득하지 않은 기술은 장착할 수 없다", bogus);
+  const fake = await evan.req({ t: "equip", skill: "no_such_skill" }, m => m.t === "fighter" || m.t === "err");
+  ok(fake.t === "err", "존재하지 않는 기술 장착 거부", fake);
+  const eq = await dora.req({ t: "equip", skill: "nuke" }, isT("fighter"));
+  ok(eq.fighter.skills.equipped.hook === "nuke", "③ 획득한 기술 장착 → 훅 슬롯", eq.fighter.skills);
+  const un = await dora.req({ t: "unequip", slot: "hook" }, isT("fighter"));
+  ok(Object.keys(un.fighter.skills.equipped).length === 0 && un.fighter.skills.owned.length === 1, "③ 해제해도 기술은 보유", un.fighter.skills);
+  await dora.req({ t: "equip", skill: "nuke" }, isT("fighter"));
+
+  console.log("\n기술 시스템: 멀티플레이에서 사용");
+  const rc = await dora.req({ t: "create_room" }, isT("room"));
+  await evan.req({ t: "join_room", code: rc.room.code }, m => m.t === "room" && m.room && m.room.players.length === 2);
+  dora.tx({ t: "ready", ready: true }); evan.tx({ t: "ready", ready: true });
+  await dora.wait(m => m.t === "room" && m.room && m.room.players.length === 2 && m.room.players.every(p => p.ready));
+  const d0 = dora.mark(), e0 = evan.mark();
+  dora.tx({ t: "start" });
+  const sd = await dora.waitAfter(d0, isT("match_start")), se = await evan.waitAfter(e0, isT("match_start"));
+  ok(sd.loadouts[0].hook === "nuke" && Object.keys(sd.loadouts[1]).length === 0 && se.loadouts[0].hook === "nuke", "⑤ 서버가 검증한 장착 기술이 양쪽에 전달 (싱글에서 얻은 핵주먹)", sd.loadouts);
+  const eqIn = await dora.req({ t: "equip", skill: "nuke" }, m => m.t === "fighter" || m.t === "err");
+  ok(eqIn.t === "err" && /경기 중/.test(eqIn.msg), "경기 중에는 장착을 바꿀 수 없다");
+  await dora.wait(m => m.t === "snap" && m.ph === "fight", 9000);
+  dora.tx({ t: "in", mx: 0, mz: 1, g: 0 }); await sleep(1000); dora.tx({ t: "in", mx: 0, mz: 0, g: 0 }); await sleep(100);
+  const lastSnap = bot => [...bot.log].reverse().find(m => m.t === "snap");
+  evan.tx({ t: "act", a: "nuke" });                                  // 획득하지 않은 기술을 클라이언트가 직접 요청
+  await sleep(250);
+  ok(lastSnap(evan).f[1][6] === 0 && lastSnap(evan).f[0][4] === 100, "⑤ 클라이언트가 기술 id 를 직접 보내도 무시된다 (슬롯 이름만 인정)");
+  const em0 = evan.mark(), dm0 = dora.mark();
+  dora.tx({ t: "act", a: "hook" });                                  // 슬롯(L=훅)만 보낸다 → 서버가 장착 기술(핵주먹)로 판정
+  const seen = await evan.waitAfter(em0, m => m.t === "snap" && m.f[0][6] === 4);
+  ok(seen.f[0][6] === 4 && seen.f[0][5] >= 62 && seen.f[0][5] <= 65, "⑥ 상대 화면 스냅샷에 핵주먹(공격 번호 4)이 실려 오고, 스태미나 소모는 훅과 같다(36)", [seen.f[0][6], seen.f[0][5]]);
+  await sleep(150); evan.tx({ t: "act", a: "jab" });                  // 준비 모션 중에 상대가 잽으로 때린다
+  const hit = await evan.waitAfter(em0, m => m.t === "snap" && m.ev.some(e => e.k === "hit" && e.ty === 4), 4000);
+  const jabHit = dora.log.slice(dm0).find(m => m.t === "snap" && m.ev.some(e => e.k === "hit" && e.ty === 1 && e.d === 0));
+  const nukeEv = hit.ev.find(e => e.k === "hit" && e.ty === 4);
+  ok(!!jabHit && nukeEv.d === 1 && nukeEv.dm === 30 && nukeEv.g === 0, "⑤⑥ 준비 모션 중 맞아도 유지되어 핵주먹 적중 (피해 30, 공격 번호 4)", nukeEv);
+  await sleep(2500);
+  evan.tx({ t: "in", mx: 0, mz: 1, g: 0 }); await sleep(700); evan.tx({ t: "in", mx: 0, mz: 0, g: 0 }); await sleep(100);
+  const hm0 = dora.mark(); evan.tx({ t: "act", a: "hook" });
+  const hk = await dora.waitAfter(hm0, m => m.t === "snap" && m.ev.some(e => e.k === "hit" && e.ty === 3), 4000);
+  ok(hk.ev.some(e => e.k === "hit" && e.ty === 3 && e.dm === 18 && e.d === 0), "⑦ 기술이 없는 상대의 훅은 기존 그대로 (피해 18)");
+  evan.tx({ t: "leave_room" });
+  await dora.wait(isT("match_end"));
+  for (const b of [dora, evan]) b.ws.terminate();
+
+  }
+
   console.log("\n서버 재시작 후 데이터 보존");
   for (const b of [a0, b2, c2, kickBot, tok2, bReg, cBot]) try { b.ws.terminate(); } catch {}
   await stopServer(); await startServer();
   const re = await login("밥복서", "password456");
   ok(re.r.t === "auth_ok" && re.r.fighter.losses === 2 && re.r.fighter.history[0].reason === "forfeit" && re.r.fighter.history[1].reason === "KO", "재시작 후 로그인, 전적·최근 경기 유지", re.r.fighter);
   re.b.close();
+  const dRe = await login("Dora", "password111");
+  const ds = dRe.r.fighter.skills;
+  ok(dRe.r.t === "auth_ok" && ds.owned.join() === "nuke" && ds.equipped.hook === "nuke" && ds.clears.join() === "chulsu,matason", "④ 재시작 후 재접속해도 획득한 기술·장착 상태·처치 기록 유지", ds);
+  ok(dRe.r.fighter.wins === 1 && dRe.r.fighter.losses === 0 && dRe.r.fighter.history[0].reason === "forfeit", "⑦ 기존 전적/스탯은 그대로 (기권승 기록 포함)", dRe.r.fighter);
+  dRe.b.close();
   await stopServer();
   console.log(`\n결과: ${pass} 통과, ${fail} 실패`);
   fs.rmSync(DATA, { recursive: true, force: true });
   process.exit(fail ? 1 : 0);
 }
-main().catch(e => { console.error(e); try { server.kill(); } catch {} process.exit(1); });
+main().catch(e => { console.error(e); try { server.kill(); } catch {} process.exit(1); })
