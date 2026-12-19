@@ -7,7 +7,7 @@ const os = require("os");
 const fs = require("fs");
 const WebSocket = require("ws");
 const Database = require("better-sqlite3");
-const { Sim, CFG } = require("../server/sim");
+const { Sim, CFG } = require("./sim");
 
 const PORT = 3900 + Math.floor(Math.random() * 90);
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "boxing-test-"));
@@ -18,7 +18,7 @@ function ok(cond, name, extra) {
   if (cond) { pass++; console.log("  ✓", name); } else { fail++; console.log("  ✗", name, extra !== undefined ? JSON.stringify(extra) : ""); }
 }
 function startServer() {
-  server = spawn("node", [path.join(__dirname, "..", "server", "index.js")], { env: { ...process.env, PORT, DATA_DIR: DATA, SINGLE_MIN_MS: "300" }, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn("node", [path.join(__dirname, "index.js")], { env: { ...process.env, PORT, DATA_DIR: DATA, SINGLE_MIN_MS: "300" }, stdio: ["ignore", "pipe", "inherit"] });
   return new Promise(res => server.stdout.on("data", d => { if (String(d).includes("listening")) res(); }));
 }
 const stopServer = () => new Promise(res => { server.on("exit", res); server.kill("SIGTERM"); });
@@ -227,7 +227,7 @@ async function main() {
   const dora = await new Bot().connect(), evan = await new Bot().connect();
   const dReg = await dora.req({ t: "register", name: "Dora", password: "password111" }, isT("auth_ok"));
   await evan.req({ t: "register", name: "Evan", password: "password222" }, isT("auth_ok"));
-  ok(dReg.catalog && dReg.catalog.skills.nuke && dReg.catalog.types.join() === ",jab,straight,hook,nuke", "로그인 시 기술 데이터(catalog) 수신", dReg.catalog && dReg.catalog.types);
+  ok(dReg.catalog && dReg.catalog.skills.nuke && dReg.catalog.types.join() === ",jab,straight,hook,nuke,lightening", "로그인 시 기술 데이터(catalog) 수신", dReg.catalog && dReg.catalog.types);
   ok(dReg.fighter.skills && dReg.fighter.skills.owned.length === 0 && Object.keys(dReg.fighter.skills.equipped).length === 0, "처음에는 획득 기술도 장착도 없음", dReg.fighter.skills);
   const isClear = m => m.t === "clear_ok" || m.t === "err";
   const clearOf = async (bot, enemy, wait = 450) => { bot.tx({ t: "single_start", enemy }); await sleep(wait); return bot.req({ t: "clear", enemy }, isClear); };
