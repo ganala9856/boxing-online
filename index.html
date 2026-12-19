@@ -607,7 +607,6 @@ function drawGlove(at,from,color,r,line){
 }
 const trails=new WeakMap();                     // 주먹 잔상
 function trail(f,side,at,r){
-  function trail(f,side,at,r){
   let t=trails.get(f);
   if(!t) trails.set(f,t={});
 
@@ -657,10 +656,6 @@ function trail(f,side,at,r){
     if(list.length>(big?11:lightning?10:5)) list.shift();
   }
 
-  t[side]=list;
-}
-  }
-  if(on){ list.push(at); if(list.length>(big?11:5)) list.shift(); }
   t[side]=list;
 }
 // 주먹이 뻗는 정도 (0~1)
