@@ -9,7 +9,7 @@
 const CFG = {
   stats: { hp: 100, toughness: 8, stamina: 100, strength: 10, speed: 10 },
   attacks: {
-    jab:      { name: "잽",        mult: 0.6, time: 0.32, hit: 0.14 },
+    jab:      { name: "잽",        mult: 0.6, time: 0.32, hit: 0.14, guardMult: 0 },   // guardMult: 가드 피해 배수 (0 = 가드하면 피해 없음)
     straight: { name: "스트레이트", mult: 1.0, time: 0.50, hit: 0.23 },
     hook:     { name: "훅",        mult: 1.8, time: 0.80, hit: 0.45 }
   },
@@ -44,6 +44,11 @@ class Fighter {
   get slowed() { return this.exhausted || this.groggy > 0; }
   get canAct() { return this.stun <= 0; }
   damageOf(type) { return Math.round(this.strength * CFG.attacks[type].mult); }
+  // 가드 피해 = 공격 피해 x (힘-맷집)/힘 x guardMult  (public/index.html 의 guardDamageOf 와 같아야 한다)
+  guardDamageOf(type, def) {
+    const m = CFG.attacks[type].guardMult;
+    return Math.round(this.damageOf(type) * Math.max(0, this.strength - def.toughness) / this.strength * (m === undefined ? 1 : m));
+  }
   startAttack(type) {
     if (!this.canAct || this.slowed || this.attack || this.guard || this.y > 0) return false;
     this.attack = { type, t: 0, done: false, chain: this.sim.clock - this.lastHitAt <= CFG.comboGap };
@@ -88,7 +93,7 @@ class Sim {
     att.lastHitAt = this.clock;
     const ty = TYPE_ID[a.type];
     if (def.guard) {
-      const dmg = Math.max(0, att.strength - def.toughness);
+      const dmg = att.guardDamageOf(a.type, def);
       def.hp = Math.max(0, def.hp - dmg);
       this.events.push({ k: "hit", d: def.idx, a: att.idx, ty, dm: dmg, g: 1 });
       return;
