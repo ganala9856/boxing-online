@@ -58,10 +58,12 @@ async function openClient() {
     await B.until(() => B.vis("sMenu"));
 
     A.click("mSingle");
-    ok(A.appMode === "single" && A.vis("msg"), "싱글플레이 진입(원본 시작 화면)");
-    A.key("Enter"); ok(await A.until(() => A.state === "intro"), "싱글플레이 시작 → 소개 화면");
-    ok(await A.until(() => A.state === "fight", 7000), "소개 후 전투 시작(원본 AI 동작)");
-    A.key("Escape"); ok(A.vis("sMenu") && A.appMode === "menu", "Esc로 메인 메뉴 복귀");
+    ok(await A.until(() => A.state === "intro"), "싱글플레이 → 선택 없이 바로 첫 적 등장(소개 화면)");
+    ok(A.ev("mp.camp") === "bull" && A.text("words1").includes("황소 불독"), "첫 상대는 황소 불독");
+    ok(await A.until(() => A.state === "fight", 9000), "소개 후 전투 시작(서버 시뮬레이션 + 적 AI)");
+    A.key("Escape"); ok(await A.until(() => A.vis("sEnd"), 4000), "Esc → 포기 → 결과 화면");
+    ok(A.text("eBack").includes("다시 도전") && A.vis("eMenu"), "패배 시 '다시 도전' / 메인 메뉴 버튼");
+    A.click("eMenu"); ok(A.vis("sMenu") && A.appMode === "menu", "메인 메뉴 복귀");
 
     A.click("mMulti"); ok(A.vis("sLobby"), "멀티플레이 로비");
     A.click("lCreate"); ok(await A.until(() => A.vis("sRoom")), "방 생성 → 방 화면");
