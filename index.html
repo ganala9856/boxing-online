@@ -807,11 +807,39 @@ function drawCrowd(){
   }
 }
 // ---------- 타격 이펙트 (실제 타격 때만 호출) ----------
-function impact(mine,guard,dmg,type){
+function impact(mine,guard,dmg,type){function impact(mine,guard,dmg,type){
   hitDir={ jab:-0.35, straight:0.35, hook:1, upper:0.2, nuke:0.6 }[animOf(type)]||0;
-  if(!guard && (CFG.attacks[type]||{}).fx==="nuke") fx3.push({ t:performance.now(), mine });   // 핵주먹: 3D 이펙트
-  else hits.push({ t:performance.now(), mine, guard, pow:Math.min(1,dmg/18), fx:(CFG.attacks[type]||{}).fx });
+
+  const fx=(CFG.attacks[type]||{}).fx;
+  const now=performance.now();
+
+  if(!guard && fx==="nuke"){
+    // 기존 핵주먹 이펙트 유지
+    fx3.push({t:now,mine});
+  }
+  else if(!guard && fx==="lightning"){
+    // 번개: 3D 충격파 + 2D 화면 효과
+    fx3.push({t:now,mine,fx:"lightning"});
+    hits.push({
+      t:now,
+      mine,
+      guard,
+      pow:Math.min(1,dmg/18),
+      fx
+    });
+  }
+  else{
+    hits.push({
+      t:now,
+      mine,
+      guard,
+      pow:Math.min(1,dmg/18),
+      fx
+    });
+  }
+
   excite(guard?0.15:0.3+Math.min(1,dmg/18)*0.5);
+}
 }
 // ---------- 3D 이펙트: 캐릭터와 같은 검은 외곽선 + 단색 셀 스타일. 글자는 쓰지 않는다 ----------
 let fx3=[];
