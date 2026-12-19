@@ -23,26 +23,54 @@ const BASE_TYPES = ["jab", "straight", "hook"];
 
 const SKILLS = {
   nuke: {
-    id: "nuke", name: "핵주먹", slot: "hook", from: { id: "matason", name: "마태손" },
+    id: "nuke",
+    name: "핵주먹",
+    slot: "hook",
+    from: { id: "matason", name: "마태손" },
     desc: "주먹을 뒤로 크게 빼 힘을 모았다가 휘두르는 마태손의 일격. 태양과도 같은 빛을 뿜어낸다.",
     traits: [
       "누구나 다 그럴싸한 계획을 가지고 있다. 쳐맞기 전까진"
     ],
-    attack: { name: "핵주먹", mult: 3.0, time: 0.88, hit: 0.60, prep: 0.45, costAs: "hook", side: 1.4, fx: "nuke" }
+    attack: {
+      name: "핵주먹",
+      mult: 3.0,
+      time: 0.88,
+      hit: 0.60,
+      prep: 0.45,
+      costAs: "hook",
+      side: 1.4,
+      fx: "nuke"
+    }
+  },
+
+  lightening: {
+    id: "lightening",
+    name: "번개",
+    slot: "jab",
+    from: { id: "usanbong", name: "우산봉" },
+    desc: "주먹을 빠르게 휘두르는 우산봉의 잽. 타격 순간의 속도는 빛에 근접한다.",
+    traits: [
+      "몸이 준비되면 질 일이 없다"
+    ],
+    attack: {
+      name: "번개",
+      mult: 0.7,
+      time: 0.2,
+      hit: 0.1,
+      prep: 0.1,
+      costAs: "jab",
+      side: 1.0,
+      fx: "lightning"
+    }
   }
 };
-lightening: {
-  id: "lightening", name:"번개",slot:"jab", from:{id:"usanbong",name:"우산봉"},
-  desc:"주먹을 빠르게 휘두르는 우산봉의 잽. 타격 순간의 속도는 빛에 근접한다."
-  traits:["몸이 준비되면 질 일이 없다"],
-    attack:{name:"번개", mult:0.7, time:0.2,hit:0.1,prep:0.1,costAs:"jab",side:1.0,fx:lightening:"nuke"}
 
-// 캠페인 적. 처음 쓰러뜨리면 reward 기술을 얻는다 (null = 보상 없음). 앞 순서의 적을 먼저 쓰러뜨려야 다음 적에 도전할 수 있다.
+// 캠페인 적
 const ENEMIES = [
-  { id: "chulsu",  name: "김철수", reward: null },
-  { id: "matason", name: "마태손", reward: "nuke" }
+  { id: "chulsu", name: "김철수", reward: null },
+  { id: "matason", name: "마태손", reward: "nuke" },
+  { id: "usanbong", name: "우산봉", reward: "lightening" }
 ];
-{ id: "usanbong",name: "우산봉",reward:"lightening"}
 // 네트워크에서 쓰는 공격 번호 (순서가 바뀌면 안 된다: 기본 공격 3개 + 기술 추가 순서)
 const TYPES = ["", ...BASE_TYPES, ...Object.keys(SKILLS)];
 
