@@ -65,7 +65,11 @@ async function main() {
     const g = new Sim({ ...CFG.stats }, { ...CFG.stats }); g.f[0].z = 0.5; g.f[1].z = -0.5;
     const gi = [{ mx: 0, mz: 0, g: 0, acts: ["hook"] }, { mx: 0, mz: 0, g: 1, acts: [] }];
     for (let i = 0; i < 70; i++) g.step(1 / 60, gi);
-    ok(g.f[1].hp === 100 - Math.max(0, 10 - 8), "가드: 피해 = 힘 - 맷집 = 2", g.f[1].hp);
+    ok(g.f[1].hp === 100 - 4, "가드: 훅 피해 18 x (힘-맷집)/힘 = 4 (공격 피해에 비례)", g.f[1].hp);
+    const gj = new Sim({ ...CFG.stats }, { ...CFG.stats }); gj.f[0].z = 0.5; gj.f[1].z = -0.5;
+    const gji = [{ mx: 0, mz: 0, g: 0, acts: ["jab"] }, { mx: 0, mz: 0, g: 1, acts: [] }];
+    for (let i = 0; i < 40; i++) gj.step(1 / 60, gji);
+    ok(gj.f[1].hp === 100, "가드: 잽은 가드 피해 없음", gj.f[1].hp);
     const h = new Sim({ ...CFG.stats }, { ...CFG.stats }); h.f[0].z = 0.5; h.f[1].z = -0.5;
     const hi = [{ mx: 0, mz: 0, g: 0, acts: ["hook"] }, { mx: 0, mz: 0, g: 0, acts: [] }];
     for (let i = 0; i < 70; i++) h.step(1 / 60, hi);
