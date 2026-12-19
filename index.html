@@ -171,9 +171,10 @@ const CFG = {
     jab:      { name:"잽",        mult:0.6, time:0.32, hit:0.14 },
     straight: { name:"스트레이트", mult:1.0, time:0.50, hit:0.23 },
     hook:     { name:"훅",        mult:1.8, time:0.80, hit:0.45 },
-    // 마태손 전용 (훅 슬롯). 훅보다 빠르고(0.45초→0.30초) 세지만(x1.8→x3.0) 스태미나를 훅의 2배 넘게 쓴다
-    // staminaMult: 스태미나 추가 배수, fx: 타격 이펙트 종류
-    nuke:     { name:"핵주먹",    mult:3.0, time:0.62, hit:0.30, staminaMult:1.4, fx:"nuke" }
+    // 마태손 전용 (훅 슬롯). 훅보다 세고(x1.8→x3.0) 타격이 빠르며(0.45초→0.40초) 스태미나 소모는 훅과 같다
+    // prep: 주먹을 뒤로 빼는 준비 모션 시간. 이 동안은 맞아도 동작이 끊기지 않는다
+    // costAs: 스태미나 소모량을 이 기술과 같게 한다, fx: 타격 이펙트 종류
+    nuke:     { name:"핵주먹",    mult:3.0, time:0.68, hit:0.40, prep:0.28, costAs:"hook", fx:"nuke" }
   },
   staminaCostScale:2,   // 스태미나 소모 = 피해량 x 이 값
   regen:12, stunPerDamage:0.03, groggyTime:2.5,
@@ -311,7 +312,7 @@ class Fighter {
   get slowed(){ return this.exhausted || this.groggy>0; }
   get canAct(){ return this.stun<=0; }
   damageOf(type){ return Math.round(this.strength*CFG.attacks[type].mult); }
-  costOf(type){ return this.damageOf(type)*CFG.staminaCostScale*(CFG.attacks[type].staminaMult||1); }
+  costOf(type){ const d=CFG.attacks[type]; return d.costAs ? this.costOf(d.costAs) : this.damageOf(type)*CFG.staminaCostScale*(d.staminaMult||1); }
   startAttack(type){
     if(!this.canAct || this.slowed || this.attack || this.guard || this.y>0) return;
     noise(0.12, this===player?900:600, 0.12);   // 휘두르는 소리
@@ -358,7 +359,8 @@ function resolveHit(att, def, a){
   }
   const dmg=att.damageOf(a.type);
   def.hp=Math.max(0,def.hp-dmg);
-  def.stun=dmg*CFG.stunPerDamage; def.attack=null; def.guard=false; def.flash=0.18;
+  const da=def.attack, armor=da && da.t<(CFG.attacks[da.type].prep||0);   // 준비 모션 중이면 유지
+  def.stun=dmg*CFG.stunPerDamage; if(!armor) def.attack=null; def.guard=false; def.flash=0.18;
   def.stagger=def.staggerMax=0.3+dmg*0.025; def.power=Math.min(1,dmg/18);
   def.side={ jab:-0.35, straight:0.35, hook:1, nuke:1.4 }[animOf(a.type)];
   noise(0.08+dmg*0.006, 1800, 0.9);
@@ -541,7 +543,7 @@ function reach(f){
 // 핵주먹 진행도: -1(주먹을 끝까지 뒤로 뺌) → 1(내리꽂는 순간) → 0(회수)
 function nukeP(f){
   const a=f.attack, d=CFG.attacks[a.type]; if(a.echo) return 0;
-  if(a.t<d.hit){ const u=a.t/d.hit; return u<0.62 ? -(1-(1-u/0.62)**2) : -1+2*((u-0.62)/0.38)**0.6; }
+  if(a.t<d.hit){ const pr=d.prep/d.hit, u=a.t/d.hit; return u<pr ? -(1-(1-u/pr)**2) : -1+2*((u-pr)/(1-pr))**0.6; }
   return Math.max(0,1-(a.t-d.hit)/(d.time-d.hit));
 }
 // side: -1 왼손, 1 오른손. 반환값: [좌우, 높이, 앞] 위치
@@ -553,7 +555,7 @@ function glovePos(f, side, base, far){
   if(type==="nuke"){                                   // 크게 뒤로 빼서 모았다가 내리꽂는다
     const a=f.attack, d=CFG.attacks[a.type]; if(a.echo) return p;
     const wind=[side*0.55, base[1]+0.16, base[2]-0.6], tgt=[0,far[1],far[2]+0.05];
-    if(a.t<d.hit){ const u=a.t/d.hit; return u<0.62 ? mix(p,wind,1-(1-u/0.62)**2) : mix(wind,tgt,((u-0.62)/0.38)**0.6); }
+    if(a.t<d.hit){ const pr=d.prep/d.hit, u=a.t/d.hit; return u<pr ? mix(p,wind,1-(1-u/pr)**2) : mix(wind,tgt,((u-pr)/(1-pr))**0.6); }
     return mix(p,tgt,Math.max(0,1-(a.t-d.hit)/(d.time-d.hit)));
   }
   const t=reach(f), out=mix(p,[0,far[1],far[2]],t);
@@ -750,7 +752,8 @@ function drawFx3(eye,f){
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   for(const q of fx3){
     const age=(now-q.t)/1000, u=age*1000/DUR, e=1-(1-Math.min(1,u*2.4))**3, shrink=1-Math.max(0,(u-0.45)/0.55)**1.6;
-    const c=q.mine?[eye[0]+f[0]*1.0,eye[1]-0.02,eye[2]+f[1]*1.0]:[enemy.x,1.52,enemy.z];
+    const SHIFT=-0.34;                                  // 화면 왼쪽(-)으로 치우침
+    const c=q.mine?[eye[0]+f[0]*1.0+rt[0]*SHIFT,eye[1]-0.02,eye[2]+f[1]*1.0+rt[2]*SHIFT]:[enemy.x,1.52,enemy.z];
     const at=(a,b,d=0)=>[c[0]+rt[0]*a+up[0]*b+fw[0]*d, c[1]+rt[1]*a+up[1]*b+fw[1]*d, c[2]+rt[2]*a+up[2]*b+fw[2]*d];
     const wob=1+0.06*Math.sin(now*0.05);
     const cam=[...rt,...up,...fw];
