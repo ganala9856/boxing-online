@@ -448,7 +448,7 @@ function resolveHit(att, def, a){
   const da=def.attack, armor=da && da.t<(CFG.attacks[da.type].prep||0);   // 준비 모션 중이면 유지
   def.stun=dmg*CFG.stunPerDamage; if(!armor) def.attack=null; def.guard=false; def.flash=0.18;
   def.stagger=def.staggerMax=0.3+dmg*0.025; def.power=Math.min(1,dmg/18);
-  def.side=CFG.attacks[a.type].side!==undefined?CFG.attacks[a.type].side:{ jab:-0.35, straight:0.35, hook:1 }[a.type];
+  def.side=CFG.attacks[a.type].side!==undefined?CFG.attacks[a.type].side:{ jab:-0.35, straight:0.35, hook:1 }[animOf(a.type)];
   noise(0.08+dmg*0.006, 1800, 0.9);
   impact(def===player,false,dmg,a.type);
   if(def===enemy) burst(6+dmg);
@@ -789,7 +789,7 @@ function drawEnemy(){
   };
   drawFighter(e,W,INTRO.fighters[1],sway,back);
 }
-const animOf=t=>(CFG.attacks[t]&&CFG.attacks[t].anim)||t;
+const animOf=t=>{ const d=CFG.attacks[t]; return (d&&d.anim)||(d&&d.fx==="lightning"?"jab":t); };   // 번개는 기본 잽처럼 왼손으로 (모션·상체 회전·타격 방향 모두 잽과 같다)
 // 적 고유 외형(체형 w,h,lean,bulk / 글러브 크기 / 장신구 acc)을 정의하는 자리. 새 적을 추가할 때 사용한다.
 const LOOKS={};
 // 체형(build): 몸만 바꾼다 (얼굴·능력치·판정·애니메이션 타이밍은 그대로). 값이 없으면 기존 모델 값을 쓴다 → 나/김철수는 변화 없음.
