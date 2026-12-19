@@ -6,7 +6,13 @@ const crypto = require("crypto");
 const { WebSocketServer } = require("ws");
 const dbm = require("./db");
 const A = require("./auth");
-const { Sim, sanitizeStats, encode } = require("./sim");
+const { Sim, CFG: SIMCFG, TYPES, sanitizeStats, encode } = require("./sim");
+const C = require("./campaign");
+// 클라이언트에 보내는 기술/적 정보. 전투 수치는 sim.js 의 값을 그대로 쓴다(두 곳에 따로 적지 않는다).
+const CATALOG = {
+  attacks: Object.fromEntries(Object.entries(SIMCFG.attacks).map(([k, a]) => [k, { name: a.name, time: a.time, hit: a.hit, anim: a.anim, fx: a.fx || null, range: a.range || SIMCFG.range }])),
+  ty: TYPES, skills: C.SKILLS, enemies: C.ENEMIES.map(e => ({ id: e.id, name: e.name, title: e.title, desc: e.desc, tip: e.tip, skill: e.skill, stats: e.stats }))
+};
 
 /* ================= 설정 (환경 변수) ================= */
 const PORT = +process.env.PORT || 3000;
@@ -187,20 +193,20 @@ function attach(s, ws) {
   if (s.token) tokens.delete(s.token);
   s.token = crypto.randomBytes(32).toString("hex"); tokens.set(s.token, s);
   s.ws = ws; ws.sess = s; s.offlineAt = null; clearTimeout(ws.authTimer);
-  sendS(s, { t: "auth_ok", token: s.token, fighter: db.getFighter(s.id) });
+  sendS(s, { t: "auth_ok", token: s.token, fighter: db.getFighter(s.id), cat: CATALOG });
   if (s.notice) { sendS(s, { t: "notice", msg: s.notice }); s.notice = null; }
   const room = s.room && rooms.get(s.room);
-  sendS(s, { t: "room", room: room ? roomDto(room) : null });
+  sendS(s, { t: "room", room: room && !room.solo ? roomDto(room) : null });
   if (room && room.match) {
     const m = room.match, i = m.slots.indexOf(s);
     if (i >= 0) {
       m.inputs[i] = { mx: 0, mz: 0, g: 0, acts: [] };
-      sendS(s, matchStartMsg(m, i));
+      sendS(s, matchStartMsg(m, i, room.solo));
       const other = m.slots[1 - i];
       if (other) sendS(other, { t: "opp", online: true });
     }
   }
-  if (room) pushRoom(room);
+  if (room && !room.solo) pushRoom(room);
 }
 
 function goOffline(s) {
@@ -297,6 +303,24 @@ const HANDLERS = {
     startMatch(room);
   },
 
+  // 기술 장착/해제: 보유 여부와 슬롯을 서버가 검증한다. 경기 중에는 바꿀 수 없다.
+  equip(s, m) {
+    if (matchOf(s)) return sendS(s, { t: "err", msg: "경기 중에는 장착을 바꿀 수 없습니다." });
+    const err = db.setEquip(s.id, String(m.slot), m.skill == null ? null : String(m.skill));
+    if (err) return sendS(s, { t: "err", msg: err });
+    sendS(s, { t: "fighter", fighter: db.getFighter(s.id) });
+  },
+  // 캠페인: 이전 적을 모두 처치해야 다음 적에게 도전할 수 있다. 전투는 서버 Sim 에서 진행된다.
+  campaign_start(s, m) {
+    if (s.room) return sendS(s, { t: "err", msg: "이미 방에 있습니다." });
+    const e = C.byId[String(m.enemy)]; if (!e) return sendS(s, { t: "err", msg: "알 수 없는 적입니다." });
+    const done = db.getDefeated(s.id);
+    if (C.ENEMIES.slice(0, e.order).some(x => !done[x.id])) return sendS(s, { t: "err", msg: "이전 적을 먼저 쓰러뜨려야 합니다." });
+    const room = { code: "solo" + s.id, members: [s], host: s, ready: new Set(), match: null, solo: e.id };
+    rooms.set(room.code, room); s.room = room.code;
+    startMatch(room);
+  },
+
   in(s, m) {
     const mt = matchOf(s); if (!mt) return;
     const sign = v => (v > 0 ? 1 : v < 0 ? -1 : 0);
@@ -325,34 +349,38 @@ const pickStats = f => Object.fromEntries(STAT_KEYS.map(k => [k, f[k]]));
 function startMatch(room) {
   const slots = [...room.members];
   // 스탯은 항상 DB에서 읽는다. 클라이언트가 보낸 값은 쓰지 않는다.
-  const stats = slots.map(s => sanitizeStats(db.getFighter(s.id)));
+  const solo = room.solo && C.byId[room.solo];
+  if (solo) slots.push({ bot: true, name: solo.name, id: null, ws: null });
+  const stats = slots.map(s => s.bot ? { ...solo.stats } : sanitizeStats(db.getFighter(s.id)));
+  const eq = slots.map(s => s.bot ? solo.equip : db.getEquip(s.id));             // 장착 기술도 항상 DB 에서 읽는다
   room.match = {
-    slots, stats, sim: new Sim(stats[0], stats[1]), phase: "intro", pt: 0, tick: 0, fightMs: 0, ended: false,
+    slots, stats, eq, sim: new Sim(stats[0], stats[1], eq[0], eq[1]), brain: solo && C.newBrain(solo.id), phase: "intro", pt: 0, tick: 0, fightMs: 0, ended: false,
     inputs: [{ mx: 0, mz: 0, g: 0, acts: [] }, { mx: 0, mz: 0, g: 0, acts: [] }]
   };
   room.ready.clear();
-  slots.forEach((s, i) => sendS(s, matchStartMsg(room.match, i)));
-  pushRoom(room);
+  slots.forEach((s, i) => { if (!s.bot) sendS(s, matchStartMsg(room.match, i, room.solo)); });
+  if (!room.solo) pushRoom(room);
   log("match start", slots.map(s => s.name).join(" vs "), room.code);
 }
-const matchStartMsg = (m, you) => ({ t: "match_start", you, names: m.slots.map(s => s.name), stats: m.stats, ph: m.phase, pt: m.pt });
+const matchStartMsg = (m, you, camp) => ({ t: "match_start", you, camp: camp || null, eq: m.eq, names: m.slots.map(s => s.name), stats: m.stats, ph: m.phase, pt: m.pt });
 
 function stepMatch(room) {
   const m = room.match;
   if (!m || m.ended) return;
-  if (m.slots.some(s => !s.ws)) return;                                  // 한쪽이 끊겨 있으면 시간을 멈추고 기다린다
+  if (m.slots.some(s => !s.bot && !s.ws)) return;                                  // 한쪽이 끊겨 있으면 시간을 멈추고 기다린다
   if (m.phase === "intro") {
     m.pt += CFG.DT;
     if (m.pt >= CFG.INTRO_SECONDS) { m.phase = "fight"; m.pt = 0; }
     for (const inp of m.inputs) inp.acts.length = 0;                     // 시작 전 입력은 버린다
   } else if (m.phase === "fight") {
+    if (m.brain) m.inputs[1] = C.think(m.sim, 1, m.brain, CFG.DT);
     m.sim.step(CFG.DT, m.inputs); m.fightMs += CFG.DT * 1000;
     if (m.sim.over) m.phase = "ko";
   }
   m.tick++;
   if (m.phase === "ko" || m.tick % CFG.SNAP_EVERY === 0) {
     const str = JSON.stringify({ t: "snap", ph: m.phase, f: m.sim.f.map(encode), ev: m.sim.takeEvents() });
-    for (const s of m.slots) send(s.ws, str);
+    for (const s of m.slots) if (!s.bot) send(s.ws, str);
   }
   if (m.phase === "ko") endMatch(room, { winner: m.sim.winner, reason: "KO" });
 }
@@ -363,19 +391,24 @@ function endMatch(room, { winner, reason, noRecord }) {
   if (!m || m.ended) return;
   m.ended = true; room.match = null;
   const [a, b] = m.slots, hp = m.sim.f.map(f => Math.max(0, Math.round(f.hp)));
-  if (!noRecord) {
+  let camp = null;
+  if (room.solo) {                                   // 캠페인 결과: 전적(PvP)에는 반영하지 않고 진행/기술만 저장
+    const e = C.byId[room.solo];
+    try { camp = { enemy: e.id, won: winner === 0, reward: winner === 0 ? db.campaignWin(a.id, e.id, e.skill) : null }; } catch (x) { log("campaign save failed", x); }
+  } else if (!noRecord) {
     try {
       db.recordMatch({ p1: a.id, p2: b.id, winner: winner >= 0 ? m.slots[winner].id : null, reason, ms: Math.round(m.fightMs), hp });
     } catch (e) { log("recordMatch failed", e); }
   }
   const names = m.slots.map(s => s.name);
-  m.slots.forEach((s, i) => sendS(s, {
+  m.slots.forEach((s, i) => !s.bot && sendS(s, {
+    camp,
     t: "match_end", you: i, names, hp, reason, ms: Math.round(m.fightMs), noRecord: !!noRecord,
     winner: winner >= 0 ? names[winner] : null, loser: winner >= 0 ? names[1 - winner] : null,
     fighter: db.getFighter(s.id)
   }));
   room.ready.clear();
-  pushRoom(room);
+  if (room.solo) { rooms.delete(room.code); a.room = null; } else pushRoom(room);
   log("match end", names.join(" vs "), reason, winner >= 0 ? names[winner] : "draw");
 }
 
