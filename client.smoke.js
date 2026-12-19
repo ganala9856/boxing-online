@@ -42,7 +42,7 @@ async function openClient() {
 }
 
 (async () => {
-  const server = spawn("node", [path.join(__dirname, "..", "server", "index.js")], { env: { ...process.env, PORT, DATA_DIR: DATA, SINGLE_MIN_MS: "200" }, stdio: ["ignore", "pipe", "inherit"] });
+  const server = spawn("node", [path.join(__dirname, "index.js")], { env: { ...process.env, PORT, DATA_DIR: DATA, SINGLE_MIN_MS: "200" }, stdio: ["ignore", "pipe", "inherit"] });
   await new Promise(r => server.stdout.on("data", d => { if (String(d).includes("listening")) r(); }));
   try {
     const A = await openClient(), B = await openClient();
@@ -130,7 +130,7 @@ async function openClient() {
     ok(await A.until(() => A.vis("sMenu")) && A.text("mInfo").includes("2승"), "재로그인 시 저장된 파이터 데이터(전적) 로드");
 
     console.log("기술 관리 / 보상");
-    ok(A.ev("NET.catalog && NET.catalog.skills.nuke && TY.length") === 5, "로그인 시 기술 데이터 수신, 공격 종류 목록에 핵주먹 포함");
+    ok(A.ev("NET.catalog && NET.catalog.skills.nuke && TY.length") === 6, "로그인 시 기술 데이터 수신, 공격 종류 목록에 핵주먹 포함");
     A.click("mSkills");
     ok(A.vis("sSkills") && A.text("kList").includes("???") && !A.text("kList").includes("핵주먹"), "기술 관리: 미획득 기술은 ??? 로 표시");
     ok(A.d.querySelector("#kList button").disabled, "미획득 기술은 장착 버튼 비활성");
