@@ -302,7 +302,17 @@ void main(){
   if(gloss>0.0 && dot(n,normalize(L+V))>0.93) c+=vec3(gloss);
   gl_FragColor=vec4(c,1.0);
 }`));
-gl.linkProgram(prog); gl.useProgram(prog);
+gl.linkProgram(prog);
+
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+  document.body.innerHTML =
+    "<pre>PROGRAM ERROR:\n" +
+    gl.getProgramInfoLog(prog) +
+    "</pre>";
+  throw new Error("Program linking failed");
+}
+
+gl.useProgram(prog);
 const loc = { p:gl.getAttribLocation(prog,"p"), n:gl.getAttribLocation(prog,"n") };
 for (const u of ["vp","at","size","color","grow","ink","gloss","eye","cam","flex","rot"]) loc[u]=gl.getUniformLocation(prog,u);
 
