@@ -60,6 +60,7 @@ async function openClient() {
     A.click("mSingle");
     ok(A.appMode === "single" && A.vis("msg"), "싱글플레이 진입(원래 시작 화면)");
     A.key("Enter"); ok(await A.until(() => A.state === "intro"), "싱글플레이 시작 → 소개 화면");
+    ok(A.text("words0").includes("스모크A"), "싱글플레이 소개 화면에 내 닉네임 표시");
     ok(A.text("words1").includes("상대") && !A.d.getElementById("sSkill"), "원래 싱글플레이 상대(캠페인 적/기술 화면 없음)");
     ok(await A.until(() => A.state === "fight", 7000), "소개 후 전투 시작(원본 AI 동작)");
     A.key("Escape"); ok(A.vis("sMenu") && A.appMode === "menu", "Esc로 메인 메뉴 복귀");
