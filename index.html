@@ -608,7 +608,7 @@ function drawGlove(at,from,color,r,line){
 /* ===== 번개(우산봉) 이펙트 =====
    외곽선 없는 단색(gloss -1) 구체를 길게 늘여 번개 선분을 만든다. 푸른 광채(굵게)와 흰 중심선(가늘게)을 겹쳐 그리고,
    가닥·입자 수를 제한해 모바일에서도 가볍다. 번개 공격에서만 호출되며 다른 이펙트(핵주먹 등)와 코드가 섞이지 않는다. */
-const LG_CORE=[0.94,0.985,1], LG_SKY=[0.62,0.92,1], LG_BLUE=[0.14,0.5,1], LG_DEEP=[0.08,0.32,0.95];
+const LG_CORE=[1,1,1], LG_SKY=[0.66,0.93,1], LG_BLUE=[0.5,0.85,1], LG_DEEP=[0.55,0.88,1];   // 하늘색과 흰색만 사용 (이름은 광채/잔상 층 구분용)
 const lgR=n=>{ const x=Math.sin(n*127.1+311.7)*43758.5453; return x-Math.floor(x); };      // 결정적 난수 (0~1)
 function lgView(){ const d=Math.hypot(enemy.x-player.x,enemy.z-player.z)||1; return [(enemy.x-player.x)/d,0,(enemy.z-player.z)/d]; }
 // A→B 선분: 구를 두 점 방향으로 늘여서 그린다. sh: 위치를 살짝 옮겨 광채가 중심선 뒤로 가게 함
