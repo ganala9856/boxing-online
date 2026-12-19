@@ -171,10 +171,10 @@ const CFG = {
     jab:      { name:"잽",        mult:0.6, time:0.32, hit:0.14 },
     straight: { name:"스트레이트", mult:1.0, time:0.50, hit:0.23 },
     hook:     { name:"훅",        mult:1.8, time:0.80, hit:0.45 },
-    // 마태손 전용 (훅 슬롯). 훅보다 세고(x1.8→x3.0) 타격이 빠르며(0.45초→0.40초) 스태미나 소모는 훅과 같다
+    // 마태손 전용 (훅 슬롯). 훅보다 세지만(x1.8→x3.0) 준비 모션이 길어 타격이 늦고(0.45초→0.60초) 스태미나 소모는 훅과 같다
     // prep: 주먹을 뒤로 빼는 준비 모션 시간. 이 동안은 맞아도 동작이 끊기지 않는다
     // costAs: 스태미나 소모량을 이 기술과 같게 한다, fx: 타격 이펙트 종류
-    nuke:     { name:"핵주먹",    mult:3.0, time:0.68, hit:0.40, prep:0.28, costAs:"hook", fx:"nuke" }
+    nuke:     { name:"핵주먹",    mult:3.0, time:0.88, hit:0.60, prep:0.45, costAs:"hook", fx:"nuke" }
   },
   staminaCostScale:2,   // 스태미나 소모 = 피해량 x 이 값
   regen:12, stunPerDamage:0.03, groggyTime:2.5,
