@@ -6,6 +6,8 @@
  * 밸런스를 바꾸려면 원본 CFG와 이 파일의 CFG를 같이 수정해야 한다.
  */
 
+const SK = require("./skills");
+
 const CFG = {
   stats: { hp: 100, toughness: 8, stamina: 100, strength: 10, speed: 10 },
   attacks: {
@@ -19,7 +21,8 @@ const CFG = {
   range: 1.8, minDistance: 0.9, ring: 3.2,
   moveSpeed: 2.2, slowFactor: 0.5, jumpPower: 3.6, gravity: 11
 };
-const TYPES = ["", "jab", "straight", "hook"];           // 네트워크에서 쓰는 공격 번호
+for (const k of Object.keys(SK.SKILLS)) CFG.attacks[k] = { ...SK.SKILLS[k].attack };   // 기술 수치는 skills.js 에서 가져온다
+const TYPES = SK.TYPES;                                    // 네트워크에서 쓰는 공격 번호 (기본 공격 3개 + 기술)
 const TYPE_ID = Object.fromEntries(TYPES.map((t, i) => [t, i]));
 
 // DB 값이 손상되었더라도 시뮬레이션이 깨지지 않게 범위를 제한한다.
@@ -33,14 +36,16 @@ function sanitizeStats(s) {
 }
 
 class Fighter {
-  constructor(idx, z, stats, sim) {
+  constructor(idx, z, stats, sim, loadout) {
     Object.assign(this, stats);
     Object.assign(this, {
       idx, sim, maxHp: stats.hp, maxStamina: stats.stamina, x: 0, z, y: 0, vy: 0,
       attack: null, guard: false, exhausted: false, stun: 0, groggy: 0, flash: 0,
-      combo: 0, lastHitAt: -9, stagger: 0, staggerMax: 1, power: 0, side: 0
+      combo: 0, lastHitAt: -9, stagger: 0, staggerMax: 1, power: 0, side: 0,
+      loadout: { ...(loadout || {}) }                      // 슬롯(jab/straight/hook) → 장착 기술. 서버가 DB에서 검증한 값만 들어온다
     });
   }
+  attackFor(slot) { return this.loadout[slot] || slot; }  // 슬롯에 기술이 장착되어 있으면 그 기술로 대체
   get slowed() { return this.exhausted || this.groggy > 0; }
   get canAct() { return this.stun <= 0; }
   damageOf(type) { return Math.round(this.strength * CFG.attacks[type].mult); }
@@ -49,10 +54,11 @@ class Fighter {
     const m = CFG.attacks[type].guardMult;
     return Math.round(this.damageOf(type) * Math.max(0, this.strength - def.toughness) / this.strength * (m === undefined ? 1 : m));
   }
+  costOf(type) { const d = CFG.attacks[type]; return d.costAs ? this.costOf(d.costAs) : this.damageOf(type) * CFG.staminaCostScale * (d.staminaMult || 1); }
   startAttack(type) {
     if (!this.canAct || this.slowed || this.attack || this.guard || this.y > 0) return false;
     this.attack = { type, t: 0, done: false, chain: this.sim.clock - this.lastHitAt <= CFG.comboGap };
-    this.stamina = Math.max(0, this.stamina - this.damageOf(type) * CFG.staminaCostScale);
+    this.stamina = Math.max(0, this.stamina - this.costOf(type));
     if (this.stamina === 0) this.exhausted = true;
     return true;
   }
@@ -82,14 +88,14 @@ class Fighter {
 }
 
 class Sim {
-  constructor(statsA, statsB) {
+  constructor(statsA, statsB, loadA, loadB) {
     this.clock = 0; this.hitStop = 0; this.tick = 0;
     this.events = [];
     this.over = false; this.winner = -1;
-    this.f = [new Fighter(0, 1.3, statsA, this), new Fighter(1, -1.3, statsB, this)];
+    this.f = [new Fighter(0, 1.3, statsA, this, loadA), new Fighter(1, -1.3, statsB, this, loadB)];
   }
   resolveHit(att, def, a) {
-    if (Math.hypot(att.x - def.x, att.z - def.z) > CFG.range) return;
+    if (Math.hypot(att.x - def.x, att.z - def.z) > (CFG.attacks[a.type].range || CFG.range)) return;
     att.lastHitAt = this.clock;
     const ty = TYPE_ID[a.type];
     if (def.guard) {
@@ -100,9 +106,10 @@ class Sim {
     }
     const dmg = att.damageOf(a.type);
     def.hp = Math.max(0, def.hp - dmg);
-    def.stun = dmg * CFG.stunPerDamage; def.attack = null; def.guard = false; def.flash = 0.18;
+    const da = def.attack, armor = da && da.t < (CFG.attacks[da.type].prep || 0);   // 준비 모션 중이면 공격이 취소되지 않는다
+    def.stun = dmg * CFG.stunPerDamage; if (!armor) def.attack = null; def.guard = false; def.flash = 0.18;
     def.stagger = def.staggerMax = 0.3 + dmg * 0.025; def.power = Math.min(1, dmg / 18);
-    def.side = { jab: -0.35, straight: 0.35, hook: 1 }[a.type];
+    def.side = CFG.attacks[a.type].side !== undefined ? CFG.attacks[a.type].side : { jab: -0.35, straight: 0.35, hook: 1 }[a.type];
     def.combo = (a.chain ? def.combo : 0) + dmg;
     this.hitStop = 0.04 + dmg * 0.003;
     this.events.push({ k: "hit", d: def.idx, a: att.idx, ty, dm: dmg, g: 0 });
@@ -119,7 +126,7 @@ class Sim {
       const f = this.f[i], foe = this.f[1 - i], inp = inputs[i];
       for (const act of inp.acts.splice(0)) {
         if (act === "jump") f.jump();
-        else if (f.startAttack(act)) this.events.push({ k: "sw", i });
+        else if (f.startAttack(f.attackFor(act))) this.events.push({ k: "sw", i });   // act 는 슬롯 이름. 어떤 기술로 나갈지는 서버가 정한다
       }
       f.guard = !!inp.g && f.canAct && !f.attack && f.y === 0;
       f.move(inp.mx, inp.mz, foe, dt);
