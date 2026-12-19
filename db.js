@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const Database = require("better-sqlite3");
 const { CFG } = require("./sim");
+const SK = require("./skills");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users(
@@ -34,6 +35,24 @@ CREATE TABLE IF NOT EXISTS matches(
   p2_hp       INTEGER NOT NULL,
   created_at  INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS enemy_clears(   -- 캠페인에서 처음 쓰러뜨린 적 (기존 테이블은 건드리지 않고 추가만 한다)
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  enemy_id   TEXT    NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, enemy_id)
+);
+CREATE TABLE IF NOT EXISTS fighter_skills( -- 획득한 기술
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  skill_id    TEXT    NOT NULL,
+  acquired_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, skill_id)
+);
+CREATE TABLE IF NOT EXISTS fighter_loadout( -- 슬롯별 장착 기술 (슬롯 하나에 기술 하나)
+  user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  slot     TEXT    NOT NULL,
+  skill_id TEXT    NOT NULL,
+  PRIMARY KEY(user_id, slot)
+);
 CREATE INDEX IF NOT EXISTS idx_matches_p1 ON matches(p1_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_matches_p2 ON matches(p2_id, id DESC);
 `;
@@ -59,7 +78,14 @@ function open(dir) {
     insertMatch: db.prepare(`INSERT INTO matches(p1_id, p2_id, winner_id, reason, duration_ms, p1_hp, p2_hp, created_at)
                              VALUES (@p1,@p2,@winner,@reason,@ms,@hp1,@hp2,@at)`),
     win: db.prepare("UPDATE fighters SET wins = wins + 1, kos = kos + @ko WHERE user_id = @id"),
-    loss: db.prepare("UPDATE fighters SET losses = losses + 1 WHERE user_id = @id")
+    loss: db.prepare("UPDATE fighters SET losses = losses + 1 WHERE user_id = @id"),
+    clears: db.prepare("SELECT enemy_id FROM enemy_clears WHERE user_id = ? ORDER BY created_at, rowid"),
+    addClear: db.prepare("INSERT OR IGNORE INTO enemy_clears(user_id, enemy_id, created_at) VALUES (?,?,?)"),
+    owned: db.prepare("SELECT skill_id FROM fighter_skills WHERE user_id = ? ORDER BY acquired_at, rowid"),
+    addSkill: db.prepare("INSERT OR IGNORE INTO fighter_skills(user_id, skill_id, acquired_at) VALUES (?,?,?)"),
+    loadout: db.prepare("SELECT slot, skill_id FROM fighter_loadout WHERE user_id = ?"),
+    setSlot: db.prepare("INSERT OR REPLACE INTO fighter_loadout(user_id, slot, skill_id) VALUES (?,?,?)"),
+    clearSlot: db.prepare("DELETE FROM fighter_loadout WHERE user_id = ? AND slot = ?")
   };
 
   const S = CFG.stats;
@@ -74,6 +100,21 @@ function open(dir) {
       q.win.run({ id: m.winner, ko: m.reason === "KO" ? 1 : 0 });
       q.loss.run({ id: m.winner === m.p1 ? m.p2 : m.p1 });
     }
+  });
+
+  // 기술 데이터: 정의에 없는 기술이나 가지고 있지 않은 기술은 장착 상태에서 걸러 낸다 (DB 값이 손상되어도 안전하게)
+  function skillState(id) {
+    const owned = q.owned.all(id).map(r => r.skill_id).filter(k => SK.SKILLS[k]);
+    const equipped = {};
+    for (const r of q.loadout.all(id)) if (SK.slotOf(r.skill_id) === r.slot && owned.includes(r.skill_id)) equipped[r.slot] = r.skill_id;
+    return { owned, equipped, clears: q.clears.all(id).map(r => r.enemy_id) };
+  }
+  // 처음 쓰러뜨린 적 기록 + 보상 지급을 한 번에(트랜잭션). 이미 기록된 적이면 아무것도 바꾸지 않는다.
+  const clearTx = db.transaction((id, enemyId, rewardId) => {
+    const first = q.addClear.run(id, enemyId, Date.now()).changes === 1;
+    let granted = null;
+    if (first && rewardId && q.addSkill.run(id, rewardId, Date.now()).changes === 1) granted = rewardId;
+    return { first, granted };
   });
 
   return {
@@ -93,8 +134,20 @@ function open(dir) {
         res: h.winner_id == null ? "D" : h.winner_id === id ? "W" : "L"
       }));
       return { name: f.name, hp: f.hp, toughness: f.toughness, stamina: f.stamina, strength: f.strength, speed: f.speed,
-               wins: f.wins, losses: f.losses, kos: f.kos, history };
+               wins: f.wins, losses: f.losses, kos: f.kos, history, skills: skillState(id) };
     },
+    getSkills: skillState,
+    /** 슬롯 → 장착 기술 (시뮬레이션에 쓰는 검증된 값) */
+    getLoadout(id) { return skillState(id).equipped; },
+    /** 적 처치 기록. 반환: { first: 처음 처치인지, granted: 이번에 새로 얻은 기술 id 또는 null } */
+    recordClear(id, enemyId, rewardId) { return clearTx(id, enemyId, rewardId); },
+    /** 장착 (가지고 있는 기술만). 성공하면 true */
+    equip(id, skillId) {
+      const slot = SK.slotOf(skillId);
+      if (!slot || !skillState(id).owned.includes(skillId)) return false;
+      q.setSlot.run(id, slot, skillId); return true;
+    },
+    unequip(id, slot) { q.clearSlot.run(id, slot); },
     getRecord(id) { const f = q.fighter.get(id); return f ? { wins: f.wins, losses: f.losses } : { wins: 0, losses: 0 }; },
     /** 경기 결과 저장. winner 는 user id 또는 null(무승부) */
     recordMatch(m) { matchTx(m); },
