@@ -13,7 +13,7 @@ let pass = 0, fail = 0;
 const ok = (c, n, x) => { c ? pass++ : fail++; console.log(c ? "  ✓" : "  ✗", n, c ? "" : JSON.stringify(x)); };
 
 function fakeGL() { return new Proxy({}, { get: (t, p) => (p in t ? t[p] : () => ({})), set: (t, p, v) => { t[p] = v; return true; } }); }
-const fakeAudio = () => new Proxy(function () {}, { get: (t, p) => (p === "sampleRate" ? 44100 : p === "currentTime" ? 0 : p === "then" ? undefined : fakeAudio()), apply: () => fakeAudio(), construct: () => fakeAudio() });
+const fakeAudio = () => new Proxy(function () {}, { get: (t, p) => (p === "sampleRate" ? 44100 : p === "currentTime" ? 0 : p === "getChannelData" ? () => new Float32Array(400000) : p === "then" || typeof p === "symbol" ? undefined : fakeAudio()), apply: () => fakeAudio(), construct: () => fakeAudio() });
 
 async function openClient() {
   const dom = await JSDOM.fromURL(`http://127.0.0.1:${PORT}/`, {
@@ -58,12 +58,11 @@ async function openClient() {
     await B.until(() => B.vis("sMenu"));
 
     A.click("mSingle");
-    ok(await A.until(() => A.state === "intro"), "싱글플레이 → 선택 없이 바로 첫 적 등장(소개 화면)");
-    ok(A.ev("mp.camp") === "bull" && A.text("words1").includes("황소 불독"), "첫 상대는 황소 불독");
-    ok(await A.until(() => A.state === "fight", 9000), "소개 후 전투 시작(서버 시뮬레이션 + 적 AI)");
-    A.key("Escape"); ok(await A.until(() => A.vis("sEnd"), 4000), "Esc → 포기 → 결과 화면");
-    ok(A.text("eBack").includes("다시 도전") && A.vis("eMenu"), "패배 시 '다시 도전' / 메인 메뉴 버튼");
-    A.click("eMenu"); ok(A.vis("sMenu") && A.appMode === "menu", "메인 메뉴 복귀");
+    ok(A.appMode === "single" && A.vis("msg"), "싱글플레이 진입(원래 시작 화면)");
+    A.key("Enter"); ok(await A.until(() => A.state === "intro"), "싱글플레이 시작 → 소개 화면");
+    ok(A.text("words1").includes("상대") && !A.d.getElementById("sSkill"), "원래 싱글플레이 상대(캠페인 적/기술 화면 없음)");
+    ok(await A.until(() => A.state === "fight", 7000), "소개 후 전투 시작(원본 AI 동작)");
+    A.key("Escape"); ok(A.vis("sMenu") && A.appMode === "menu", "Esc로 메인 메뉴 복귀");
 
     A.click("mMulti"); ok(A.vis("sLobby"), "멀티플레이 로비");
     A.click("lCreate"); ok(await A.until(() => A.vis("sRoom")), "방 생성 → 방 화면");
@@ -88,11 +87,11 @@ async function openClient() {
     ok(Math.abs(aSeenByB - aOwn) < 0.35, "상대 화면의 내 위치와 일치", [aSeenByB, aOwn]);
     A.key("KeyJ"); await sleep(120);
     ok(A.ev("!!player.attack"), "공격 모션 즉시 재생");
+    ok(await A.until(() => A.ev("player.stamina") < 100, 800), "스태미나 소모 동기화");
     ok(await B.until(() => B.ev("enemy.attack!==null||enemy.hp<100||player.hp<100"), 1500), "상대 화면에도 반영");
     A.key("KeyJ", false);
     await sleep(900);
     ok(B.ev("player.hp") < 100 && A.ev("enemy.hp") === B.ev("player.hp"), "피격 HP가 서버값으로 동기화", [B.ev("player.hp"), A.ev("enemy.hp")]);
-    ok(A.ev("player.stamina") < 100, "스태미나 소모 동기화", A.ev("player.stamina"));
 
     console.log("\n끊김 / 종료");
     A.w.eval("NET.ws.close()");                                          // A 의 연결을 끊는다
