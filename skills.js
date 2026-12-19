@@ -24,12 +24,9 @@ const BASE_TYPES = ["jab", "straight", "hook"];
 const SKILLS = {
   nuke: {
     id: "nuke", name: "핵주먹", slot: "hook", from: { id: "matason", name: "마태손" },
-    desc: "주먹을 뒤로 크게 빼 힘을 모았다가 내리꽂는 일격. 모으는 동안에는 맞아도 멈추지 않는다.",
+    desc: "주먹을 뒤로 크게 빼 힘을 모았다가 휘두르는 마태손의 일격. 태양과도 같은 빛을 뿜어낸다.",
     traits: [
-      "준비 모션 0.45초 동안 피격되어도 끊기지 않음 (슈퍼아머)",
-      "타격까지 0.60초 — 훅(0.45초)보다 느림",
-      "피해 힘 x3.0 (훅 x1.8)",
-      "스태미나 소모는 훅과 같음"
+      "누구나 다 그럴싸한 계획을 가지고 있다. 쳐맞기 전까진"
     ],
     attack: { name: "핵주먹", mult: 3.0, time: 0.88, hit: 0.60, prep: 0.45, costAs: "hook", side: 1.4, fx: "nuke" }
   }
