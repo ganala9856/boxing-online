@@ -582,14 +582,58 @@ function drawGlove(at,from,color,r,line){
 }
 const trails=new WeakMap();                     // 주먹 잔상
 function trail(f,side,at,r){
-  let t=trails.get(f); if(!t) trails.set(f,t={});
-  const a=f.attack, big=a&&CFG.attacks[a.type].fx==="nuke";
-  const on=a && !a.echo && (animOf(a.type)==="jab"?side<0:side>0) && a.t<CFG.attacks[a.type].hit+(big?0.22:0.08);
+  function trail(f,side,at,r){
+  let t=trails.get(f);
+  if(!t) trails.set(f,t={});
+
+  const a=f.attack;
+  const big=a&&CFG.attacks[a.type].fx==="nuke";
+  const lightning=a&&CFG.attacks[a.type].fx==="lightning";
+
+  const on=a && !a.echo &&
+    (animOf(a.type)==="jab"?side<0:side>0) &&
+    a.t<CFG.attacks[a.type].hit+(big?0.22:lightning?0.16:0.08);
+
   const list=on?(t[side]||[]):[];
-  for(let i=1;i<list.length;i++) for(const u of [0,0.5]){
-    const k=(i+u)/(list.length+2);
-    if(big) draw(LOW,mix(list[i-1],list[i],u),r*(0.5+1.5*k),mix([1,0.2,0.05],[1,0.95,0.55],k),0,-1);     // 불꽃 꼬리
-    else draw(LOW,mix(list[i-1],list[i],u),r*k,[0.85,0.93,1],0,-1);
+
+  for(let i=1;i<list.length;i++){
+    for(const u of [0,0.5]){
+      const k=(i+u)/(list.length+2);
+      const pos=mix(list[i-1],list[i],u);
+
+      if(big){
+        draw(LOW,pos,r*(0.5+1.5*k),
+          mix([1,0.2,0.05],[1,0.95,0.55],k),0,-1);
+      }
+      else if(lightning){
+        // 푸른 전류 잔상
+        draw(LOW,pos,r*(0.8+1.2*k),
+          mix([0.12,0.35,1],[0.8,0.98,1],k),0,-1);
+
+        // 작은 전기 입자
+        if(i%2===0){
+          draw(LOW,
+            [pos[0]+0.025,pos[1]+0.025,pos[2]],
+            r*0.35,
+            [0.55,0.9,1],
+            0,
+            -1
+          );
+        }
+      }
+      else{
+        draw(LOW,pos,r*k,[0.85,0.93,1],0,-1);
+      }
+    }
+  }
+
+  if(on){
+    list.push(at);
+    if(list.length>(big?11:lightning?10:5)) list.shift();
+  }
+
+  t[side]=list;
+}
   }
   if(on){ list.push(at); if(list.length>(big?11:5)) list.shift(); }
   t[side]=list;
