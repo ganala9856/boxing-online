@@ -599,10 +599,10 @@ function limb(pts, segs, color, line=0.014){
   drawDyn(out,color,line);
 }
 const INK=[0.06,0.04,0.08];
-function drawGlove(at,from,color,r,line){
+function drawGlove(at,from,color,r,line,cuff=1){      // cuff: 흰 띠 둘레 배율 (굵은 팔에 맞춤)
   const dx=from[0]-at[0], dy=from[1]-at[1], dz=from[2]-at[2], l=Math.hypot(dx,dy,dz)||1;
   const back=k=>[at[0]+dx/l*k, at[1]+dy/l*k, at[2]+dz/l*k];
-  draw(SPHERE,back(r*1.15),r*0.6,[0.95,0.95,0.98],line);
+  draw(SPHERE,back(r*1.15),r*0.6*cuff,[0.95,0.95,0.98],line);
   draw(SPHERE,at,[r,r*0.93,r],color,line,0.4);
   const th=back(r*0.5); th[1]+=r*0.55; draw(SPHERE,th,r*0.48,color,line,0.3);
 }
@@ -909,7 +909,7 @@ function drawModel(e,W,look,sway,back){
       gc=mix(look.gear, np>0?[1,0.92,0.55]:[1,0.45,0.08], heat*0.9); gr*=1+0.45*heat;
       nukeGlow(glove,elbow,gr,heat,now,1);
     }
-    drawGlove(glove,elbow,gc,gr,O); trail(e,s,glove,(look.glove||0.135)*0.82);
+    drawGlove(glove,elbow,gc,gr,O,Math.max(1,B.armK)); trail(e,s,glove,(look.glove||0.135)*0.82);
     // 다리: 이동하면 발을 번갈아 딛고, 점프하면 무릎을 접음
     const step=Math.sin(now*11+(s>0?Math.PI:0))*g.w, tuck=e.y>0?0.2:0;
     const hip=[s*B.hipX,B.hipY,0], foot=[s*B.footX,0.09+tuck+Math.max(0,step)*0.09,-s*B.stride+step*0.14-tuck*0.5];
@@ -1042,7 +1042,7 @@ function drawFx3(eye,f){
     }
     for(const [d0,col] of [[0,3],[0.12,2]]){                                       // 구슬을 이어 만든 충격파 고리
       const v=Math.max(0,(u-d0)/(1-d0)); if(!v) continue; const rr=0.2+v*1.1, sz=0.04*(1-v)**0.7;  /* 충격파 고리: 완전한 흰색(무조명) */
-      for(let i=0;i<20;i++){ const a=i*Math.PI/10; draw(SPHERE,at(Math.cos(a)*rr,Math.sin(a)*rr,0.06),sz,[1,1,1],-1,-1); }
+      for(let i=0;i<20;i++){ const a=i*Math.PI/10; draw(SPHERE,at(Math.cos(a)*rr,Math.sin(a)*rr,0.06),sz,[1,1,1],0,-1); }
     }
     for(let i=0;i<16;i++){                                                         // 튀는 파편 (중력)
       const a=i*2.399+1, sp=0.45+((i*37)%10)/11, tt=Math.min(age,0.8);
@@ -1098,7 +1098,7 @@ function drawImpacts(){
       continue;
     }
     c.globalAlpha=1-u*u; c.lineJoin="round"; c.lineWidth=2.5; c.strokeStyle="#0a0814";
-    if(q.guard){ c.strokeStyle="#9fd4ff"; c.lineWidth=7; c.beginPath(); c.arc(x,y,R*1.3,0,7); c.stroke(); continue; }
+    if(q.guard){ c.strokeStyle="#ffffff"; c.lineWidth=7; c.beginPath(); c.arc(x,y,R*1.3,0,7); c.stroke(); continue; }
     for(const [k,col] of [[1,"#fff"],[0.55,"#ffe14a"]]){
       c.beginPath();
       for(let i=0;i<22;i++){ const a=i/22*Math.PI*2, r=R*k*(i%2?0.45:1); c.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r); }
@@ -1182,7 +1182,14 @@ function render(){
     limb([sh,el,g],[[0.085,0.062,0.022],[0.062,0.045,0.012]],skin,0.006);
     let gc=INTRO.fighters[0].gear, gr=0.095;
     if(nk){ const heat=Math.abs(pn); gc=mix(gc,pn>0?[1,0.92,0.55]:[1,0.45,0.08],heat*0.9); gr*=1+0.4*heat; nukeGlow(g,el,gr,heat,performance.now()/1000,-1); }
-    drawGlove(g,el,gc,gr,0.006); trail(p,s,g,nk?0.08:0.06);
+    drawGlove(g,el,gc,gr,0.006);
+    { // 1인칭에서는 팔이 카메라 쪽으로 뻗어 기본 흰 띠가 글러브에 가려지므로, 손목 쪽에 눈에 보이는 흰 띠를 하나 더 그린다 (다른 캐릭터와 동일한 색)
+      const dx=el[0]-g[0], dy=el[1]-g[1], dz=el[2]-g[2], l=Math.hypot(dx,dy,dz)||1, k=gr*1.05;
+      const yv=[dx/l,dy/l,dz/l]; let xv=[1,0,0]; const dd=xv[0]*yv[0]+xv[1]*yv[1]+xv[2]*yv[2]; xv=xv.map((v,i)=>v-yv[i]*dd); const xl=Math.hypot(...xv)||1; xv=xv.map(v=>v/xl);
+      const zv=[xv[1]*yv[2]-xv[2]*yv[1], xv[2]*yv[0]-xv[0]*yv[2], xv[0]*yv[1]-xv[1]*yv[0]];       // 팔 방향이 띠의 얇은 축 → 손목 둘레에 수직
+      draw(SPHERE,[g[0]+yv[0]*k,g[1]+yv[1]*k,g[2]+yv[2]*k],[gr*0.9,gr*0.4,gr*0.9],[0.95,0.95,0.98],0.006,0,[...xv,...yv,...zv]);
+    }
+    trail(p,s,g,nk?0.08:0.06);
   }
 }
 
