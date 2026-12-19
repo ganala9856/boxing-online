@@ -5,7 +5,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
-COPY auth.js db.js sim.js campaign.js index.js ./
+COPY auth.js db.js sim.js index.js ./
 COPY index.html ./public/index.html
 
 ENV NODE_ENV=production
