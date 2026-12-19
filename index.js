@@ -62,7 +62,8 @@ function clientIp(req) {
 }
 
 /* ================= HTTP (클라이언트 파일 제공) ================= */
-const INDEX = path.join(__dirname, "public", "index.html");
+// 클라이언트 파일 위치: Docker 이미지는 public/index.html, 저장소 루트에서 바로 실행하면 ./index.html
+const INDEX = [path.join(__dirname, "public", "index.html"), path.join(__dirname, "index.html")].find(f => fs.existsSync(f)) || path.join(__dirname, "public", "index.html");
 const httpServer = http.createServer((req, res) => {
   const url = (req.url || "/").split("?")[0];
   const headers = {
