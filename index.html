@@ -85,6 +85,15 @@ body.ui #hud,body.ui #touch{display:none}
 .card button,#msg button,#menuBtn,.pad button{border:3px solid #05060a;box-shadow:0 4px 0 #000,inset 0 2px 0 #fff5;font-weight:800}
 .card button:active,#msg button:active,.pad button:active{translate:0 3px;box-shadow:0 1px 0 #000}
 #msg h1,.card h1,.card h2,.words h2{font-style:italic;font-weight:900;text-shadow:3px 3px 0 #000}
+/* ===== 캠페인 / 기술 관리 ===== */
+.en{border:2px solid #7f9cff66;border-radius:10px;padding:8px 10px;margin:8px 0;text-align:left;background:#0b1224}
+.en.lock{opacity:.55}.en .row{display:flex;gap:6px;margin-top:6px}
+button.on{background:#f5c542;color:#000}
+#sCamp,#sSkill{justify-content:flex-end}
+#sCamp{background:#05080f30}
+#sCamp .card,#sSkill .card{max-width:460px;margin-right:4vw}
+@media(max-width:760px){#sCamp,#sSkill{justify-content:center}#sCamp .card,#sSkill .card{margin:0}}
+#slots{display:none;position:fixed;bottom:6px;width:100%;text-align:center;font-size:11px;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000}
 </style>
 </head>
 <body>
@@ -117,7 +126,7 @@ body.ui #hud,body.ui #touch{display:none}
 </div>
 <div id="rotate">기기를 가로로 돌려주세요</div>
 <button id="menuBtn">메뉴 (Esc)</button>
-<div id="net"></div><div id="ping"></div>
+<div id="slots"></div><div id="net"></div><div id="ping"></div>
 
 <div class="screen" id="sLogin"><div class="card">
  <h1>1인칭 복싱</h1>
@@ -135,8 +144,19 @@ body.ui #hud,body.ui #touch{display:none}
  <h2 id="mName"></h2>
  <div id="mInfo"></div>
  <button id="mSingle">싱글플레이</button>
+ <button id="mCamp">캠페인</button>
+ <button id="mSkill">기술 관리</button>
  <button id="mMulti">멀티플레이</button>
  <button id="mOut" class="sub">로그아웃</button>
+</div></div>
+
+<div class="screen" id="sCamp"><div class="card">
+ <h2>캠페인</h2><div id="cList"></div><p class="err" id="cErr"></p>
+ <button id="cBack" class="sub">메인 메뉴</button>
+</div></div>
+<div class="screen" id="sSkill"><div class="card">
+ <h2>기술 관리</h2><div id="kSlots"></div><div id="kList"></div><p class="err" id="kErr"></p>
+ <button id="kReset" class="sub">모두 기본 공격으로</button><button id="kBack" class="sub">메인 메뉴</button>
 </div></div>
 
 <div class="screen" id="sLobby"><div class="card">
@@ -497,7 +517,7 @@ function drawGlove(at,from,color,r,line){
 const trails=new WeakMap();                     // 주먹 잔상
 function trail(f,side,at,r){
   let t=trails.get(f); if(!t) trails.set(f,t={});
-  const a=f.attack, on=a && !a.echo && (a.type==="jab"?side<0:side>0) && a.t<CFG.attacks[a.type].hit+0.08;
+  const a=f.attack, on=a && !a.echo && (animOf(a.type)==="jab"?side<0:side>0) && a.t<CFG.attacks[a.type].hit+0.08;
   const list=on?(t[side]||[]):[];
   for(let i=1;i<list.length;i++) for(const u of [0,0.5]) draw(LOW,mix(list[i-1],list[i],u),r*(i+u)/(list.length+2),[0.85,0.93,1],0,-1);
   if(on){ list.push(at); if(list.length>5) list.shift(); }
@@ -511,12 +531,13 @@ function reach(f){
 }
 // side: -1 왼손, 1 오른손. 반환값: [좌우, 높이, 앞] 위치
 function glovePos(f, side, base, far){
-  const type=f.attack&&f.attack.type, active=type && (type==="jab"?side<0:side>0);
+  const type=f.attack&&animOf(f.attack.type), active=type && (type==="jab"?side<0:side>0);
   if(f.guard) return [side*0.12, base[1]+0.14, base[2]-0.05];
   const p=[side*base[0], base[1]-(f.groggy>0||f.exhausted?0.18:0), base[2]];
   if(!active) return p;
   const t=reach(f), out=mix(p,[0,far[1],far[2]],t);
   if(type==="hook") out[0]+=side*Math.sin(t*Math.PI)*far[0];
+  if(type==="upper"){ out[1]-=Math.sin(t*Math.PI)*0.45; out[0]+=side*Math.sin(t*Math.PI)*0.1; }   // 아래로 내렸다가 올려친다
   return out;
 }
 const fallAmount=()=>Math.min(1,koTime/0.9)**2;
@@ -534,7 +555,35 @@ function drawEnemy(){
     z=z*Math.cos(fall)-y*Math.sin(fall);
     return [e.x-fz*x+fx*z, yy+e.y, e.z+fx*x+fz*z];
   };
-  drawModel(e,W,INTRO.fighters[1],sway,back);
+  drawFighter(e,W,INTRO.fighters[1],sway,back);
+}
+const animOf=t=>(CFG.attacks[t]&&CFG.attacks[t].anim)||t;
+// 적 고유 외형: 체형(w,h,lean,bulk), 글러브 크기, 장신구. 색만 바꾸지 않고 실루엣과 자세가 다르다.
+const LOOKS={
+  bull:   { skin:[.72,.5,.36], hair:[.1,.07,.05], gear:[.55,.1,.08], w:1.28, h:.88, lean:.16, bulk:1.2, glove:.165, acc:["horns","scar"] },
+  swallow:{ skin:[.9,.7,.55], hair:[.95,.8,.2], gear:[.95,.75,.1], w:.82, h:1.17, lean:-.04, bulk:.82, glove:.11, acc:["bandana","tail"] },
+  shade:  { skin:[.78,.62,.55], hair:[.05,.05,.08], gear:[.22,.2,.34], w:.95, h:1.06, lean:0, bulk:.95, glove:.13, acc:["hood","cape"] },
+  wall:   { skin:[.6,.55,.5], hair:[.3,.3,.35], gear:[.45,.5,.58], w:1.4, h:1, lean:-.08, bulk:1.3, glove:.2, acc:["helmet","pads"] }
+};
+const BASE_LOOK={ w:1, h:1, lean:0, bulk:1, glove:0, acc:[] };
+function drawExtras(e,W,look,sway,back){
+  const hd=[sway,1.55,0.05-back], P=(x,y,z)=>W([hd[0]+x,hd[1]+y,hd[2]+z]), now=performance.now()/1000;
+  const D=(p,r,c,l=0.01)=>draw(SPHERE,p,r,c,l), dark=c=>c.map(v=>v*0.7), YEL=[.95,.75,.1], BONE=[.95,.92,.8], STEEL=[.55,.6,.68];
+  for(const a of look.acc||[]){
+    if(a==="horns") for(const s of [-1,1]){ D(P(s*.13,.16,.02),[.035,.06,.035],BONE); D(P(s*.17,.23,.02),[.025,.05,.025],BONE); }
+    if(a==="scar") D(P(.07,.03,.172),[.05,.008,.01],[.5,.15,.15],0);
+    if(a==="bandana"){ for(let i=0;i<12;i++){ const q=i/12*Math.PI*2; D(P(Math.cos(q)*.168,.075,Math.sin(q)*.168),.03,YEL); }
+      for(let i=1;i<=4;i++) D(P(.03*i+Math.sin(now*6+i)*.03,.07-i*.04,-.18-i*.07),.026-i*.003,YEL); }
+    if(a==="hood"){ D(P(0,.06,-.04),[.2,.12,.2],look.gear); D(P(0,-.03,-.1),[.18,.16,.14],look.gear); }
+    if(a==="cape"){ D(W([0,1.15,-.18]),[.3,.32,.07],look.gear); D(W([0,.78,-.2]),[.25,.28,.06],dark(look.gear)); }
+    if(a==="helmet"){ D(P(0,.11,0),[.2,.1,.2],STEEL); for(const s of [-1,1]) D(P(s*.16,-.04,.02),[.05,.1,.09],dark(STEEL)); D(P(0,.2,-.02),[.03,.05,.12],[.8,.2,.2]); }
+    if(a==="pads") for(const s of [-1,1]) D(W([s*.3,1.36,.02]),[.1,.07,.1],STEEL);
+  }
+}
+function drawFighter(e,W,look,sway,back){        // 모델 + 체형 + 장신구
+  const w=look.w||1, h=look.h||1, ln=look.lean||0;
+  const W2=([x,y,z])=>W([x*w,y*h,z+Math.max(0,y-0.7)*ln]);
+  drawModel(e,W2,look,sway,back); drawExtras(e,W2,look,sway,back);
 }
 const gait=new WeakMap();
 function drawModel(e,W,look,sway,back){
@@ -542,7 +591,7 @@ function drawModel(e,W,look,sway,back){
   const now=performance.now()/1000;
   let g=gait.get(e); if(!g) gait.set(e,g={x:e.x,z:e.z,w:0});
   const moved=Math.hypot(e.x-g.x,e.z-g.z)||0; g.x=e.x; g.z=e.z; g.w+=((moved>0.004?1:0)-g.w)*0.2;
-  const a=e.attack, tw=a?reach(e)*(a.type==="jab"?-0.3:a.type==="hook"?0.65:0.45):0;   // 상체 회전
+  const a=e.attack, tw=a?reach(e)*({jab:-0.3,hook:0.65,upper:0.35}[animOf(a.type)]||0.45):0;   // 상체 회전
   const T=([x,y,z])=>W([x*Math.cos(tw), y, z+x*Math.sin(tw)]);
   // 좌표 변환 F가 p 위치에서 돌아간 만큼 구(타원체)도 함께 회전
   const R=(F,p)=>{
@@ -551,7 +600,7 @@ function drawModel(e,W,look,sway,back){
     const y=unit(d(1)); let x=d(0); const k=x[0]*y[0]+x[1]*y[1]+x[2]*y[2]; x=unit(x.map((v,i)=>v-y[i]*k));
     return [...x, ...y, x[1]*y[2]-x[2]*y[1], x[2]*y[0]-x[0]*y[2], x[0]*y[1]-x[1]*y[0]];
   };
-  const S=(p,r,c,line=O,gl_=0)=>draw(SPHERE,T(p),r,c,line,gl_,R(T,p));
+  const bk=look.bulk||1, S=(p,r,c,line=O,gl_=0)=>draw(SPHERE,T(p),typeof r==="number"?r*bk:r.map(v=>v*bk),c,line,gl_,R(T,p));
   const h=[sway, 1.545+Math.sin(now*4)*0.015, 0.05-back], H=(x,y,z)=>[h[0]+x,h[1]+y,h[2]+z];
   const HR=0.178;                                                      // 머리: 구 하나
   S(h,HR,skin);
@@ -599,7 +648,7 @@ function drawModel(e,W,look,sway,back){
     const out=W([s,1.33,0]), c=W([0,1.33,0]);
     const elbow=[mid[0]+(out[0]-c[0])*k*0.5, mid[1]-k*0.85, mid[2]+(out[2]-c[2])*k*0.5];
     limb([sh,elbow,glove],[[0.082,0.058,0.014],[0.058,0.047,0.013]],skin);
-    drawGlove(glove,elbow,look.gear,0.135,O); trail(e,s,glove,0.11);
+    drawGlove(glove,elbow,look.gear,look.glove||0.135,O); trail(e,s,glove,(look.glove||0.135)*0.82);
     // 다리: 이동하면 발을 번갈아 딛고, 점프하면 무릎을 접음
     const step=Math.sin(now*11+(s>0?Math.PI:0))*g.w, tuck=e.y>0?0.2:0;
     const hip=[s*0.095,0.72,0], foot=[s*0.23,0.09+tuck+Math.max(0,step)*0.09,-s*0.1+step*0.14-tuck*0.5];
@@ -667,8 +716,8 @@ function drawCrowd(){
 }
 // ---------- 타격 이펙트 (실제 타격 때만 호출) ----------
 function impact(mine,guard,dmg,type){
-  hitDir={ jab:-0.35, straight:0.35, hook:1 }[type]||0;
-  hits.push({ t:performance.now(), mine, guard, pow:Math.min(1,dmg/18) });
+  hitDir={ jab:-0.35, straight:0.35, hook:1, upper:0.2 }[animOf(type)]||0;
+  hits.push({ t:performance.now(), mine, guard, pow:Math.min(1,dmg/18), fx:(CFG.attacks[type]||{}).fx });
   excite(guard?0.15:0.3+Math.min(1,dmg/18)*0.5);
 }
 const fx2=document.getElementById("fx2");
@@ -679,7 +728,7 @@ function drawImpacts(){
   hits=hits.filter(q=>now-q.t<240);
   if(state==="intro") return;
   for(const q of hits){
-    const u=(now-q.t)/240, heavy=!q.guard&&q.pow>0.8;
+    const u=(now-q.t)/240, heavy=!q.guard&&(q.pow>0.8||q.fx==="heavy");
     let x=W_*(0.5-hitDir*0.22), y=H_*0.62;
     if(!q.mine && lastVP){
       const m=lastVP, p=[enemy.x,1.55,enemy.z], at=i=>m[i]*p[0]+m[i+4]*p[1]+m[i+8]*p[2]+m[i+12], w=at(3);
@@ -694,6 +743,9 @@ function drawImpacts(){
       c.closePath(); c.fillStyle=col; c.globalAlpha=(1-u)*0.85; c.fill(); c.stroke();
     }
     c.globalAlpha=1-u; c.strokeStyle="#fff"; c.lineWidth=3; c.beginPath(); c.arc(x,y,R*(1.2+u),0,7); c.stroke();
+    if(q.fx==="ring"){ c.strokeStyle="#ffe14a"; c.lineWidth=4; for(const k of [1.6,2.2]){ c.beginPath(); c.arc(x,y,R*k*(0.5+u),0,7); c.stroke(); } }
+    if(q.fx==="thin"){ c.lineWidth=2; c.beginPath(); c.moveTo(x-R*2.4,y); c.lineTo(x+R*2.4,y); c.stroke(); }
+    if(q.fx==="crack"){ c.lineWidth=3; c.beginPath(); for(let i=0;i<7;i++){ let a=i*0.9+1, px=x, py=y; c.moveTo(px,py); for(let j=1;j<4;j++){ a+=j%2?0.35:-0.35; px+=Math.cos(a)*R*0.7; py+=Math.sin(a)*R*0.7; c.lineTo(px,py); } } c.stroke(); }
     if(heavy||q.mine){
       c.strokeStyle=q.mine?"#ff5a5f":"#fff"; const far=Math.hypot(W_,H_)/2;
       c.beginPath();
@@ -718,7 +770,7 @@ function renderIntro(w,h){
     const x=i ? w-vw+slide : -slide, yaw=i?-0.4:0.4, c=Math.cos(yaw), n=Math.sin(yaw);
     gl.viewport(x|0, i?h*0.03|0:h*0.51|0, vw, vh);
     setCamera([0,1.22,1.55],[0,-1],0,0,vh/vw);
-    drawModel(pose, ([a,b,d])=>[a*c+d*n, b, d*c-a*n], look, 0, 0);
+    drawFighter(pose, ([a,b,d])=>[a*c+d*n, b, d*c-a*n], look, 0, 0);
   });
 }
 function drawRing(){
@@ -745,6 +797,7 @@ function render(){
   const dpr=Math.min(devicePixelRatio||1,2), w=innerWidth*dpr|0, h=innerHeight*dpr|0;
   if(cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; }
   gl.enable(gl.DEPTH_TEST);
+  if(appMode==="camp" && campSel) return renderPreview(w,h);
   if(state==="intro") return renderIntro(w,h);
   gl.viewport(0,0,w,h); gl.clearColor(0.08,0.11,0.18,1);
   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -761,7 +814,7 @@ function render(){
   gl.clear(gl.DEPTH_BUFFER_BIT);
   for(const s of p.hp<=0?[]:[-1,1]){
     const g=C(glovePos(p,s,[0.27,-0.3,0.58],[0.4,-0.13,1.15]));
-    const act=p.attack&&(p.attack.type==="jab"?s<0:s>0)?reach(p):0;       // 어깨가 함께 전진
+    const act=p.attack&&(animOf(p.attack.type)==="jab"?s<0:s>0)?reach(p):0;       // 어깨가 함께 전진
     const sh=C([s*(0.42-act*0.1),-0.65,0.2+act*0.35]), el=mix(sh,g,0.5); el[1]-=0.08*(1-act);
     const skin=INTRO.fighters[0].skin;
     limb([sh,el,g],[[0.085,0.062,0.022],[0.062,0.045,0.012]],skin,0.006);
@@ -860,7 +913,7 @@ if(gl) requestAnimationFrame(loop);
 const NET = { ws: null, token: null, fighter: null, room: null, tries: 0 };   // token 은 메모리에만 보관(저장하지 않음)
 const mp = { you: 0, snaps: [], last: null, pending: null, waiting: false, sent: { mx: 9, mz: 9, g: 9 }, rtt: 0 };
 const TY = ["", "jab", "straight", "hook"];
-const SCREENS = ["sLogin", "sMenu", "sLobby", "sRoom", "sEnd"];
+const SCREENS = ["sCamp", "sSkill", "sLogin", "sMenu", "sLobby", "sRoom", "sEnd"];
 const STAT_KEYS = ["hp", "toughness", "stamina", "strength", "speed"];
 const INTERP_MS = 100;                                    // 상대 캐릭터는 100ms 늦게 보여주며 스냅샷 사이를 부드럽게 보간
 
@@ -1027,7 +1080,7 @@ $("rReady").onclick = () => { const me = NET.room && NET.room.players.find(p => 
 $("rStart").onclick = () => tx({ t: "start" });
 $("rLeave").onclick = () => { tx({ t: "leave_room" }); toLobby(); NET.room = null; };
 $("rCopy").onclick = () => { try { navigator.clipboard.writeText($("rCode").textContent); setNet("방 코드를 복사했습니다.", 1500); } catch {} };
-$("eBack").onclick = () => { NET.room ? toRoom() : toLobby(); };          // 경기 후 로비(방)로 복귀
+$("eBack").onclick = () => { if (mp.camp) return toCamp(); NET.room ? toRoom() : toLobby(); };          // 경기 후 로비(방)로 복귀
 $("menuBtn").onclick = () => { appMode === "mp" ? mpPress("Escape") : backToMenu(); };
 function backToMenu() { toMenu(); }                       // 싱글플레이 중 Esc / 메뉴 버튼
 
@@ -1053,7 +1106,11 @@ function mpStart(m) {
   const me = m.you, op = 1 - me; mp.you = me;
   for (const [f, i] of [[player, me], [enemy, op]]) { Object.assign(f, m.stats[i]); f.maxHp = m.stats[i].hp; f.maxStamina = m.stats[i].stamina; }
   INTRO.fighters[0].name = m.names[me]; INTRO.fighters[1].name = m.names[op]; rebuildIntro();
-  mp.sent = { mx: 9, mz: 9, g: 9 };
+  mp.sent = { mx: 9, mz: 9, g: 9 }; mp.camp = m.camp || null; mp.eq = m.eq || [{}, {}];
+  const E = m.camp && NET.cat && NET.cat.enemies.find(x => x.id === m.camp);
+  Object.assign(INTRO.fighters[1], BASE_LOOK, m.camp ? LOOKS[m.camp] : {});
+  INTRO.fighters[0].lines = [m.camp ? "캠페인" : "청 코너"]; INTRO.fighters[1].lines = [E ? `${E.title} · ${NET.cat.skills[E.skill].name}` : "홍 코너"]; rebuildIntro();
+  showSlots(mp.eq[me]);
   if (m.ph === "intro") {
     state = "intro"; introTime = m.pt || 0;
     document.body.classList.remove("intro"); void $("introBg").offsetWidth; document.body.classList.add("intro"); noise(0.4, 700, 0.6);
@@ -1086,9 +1143,11 @@ function mpApplyMe(S) {                                   // 서버가 계산한
 function mpEvent(e) {                                     // 서버 이벤트 → 기존 효과음/파편/화면 흔들림
   if (e.k === "sw") { if (e.i !== mp.you) noise(0.12, 600, 0.12); return; }
   const mine = e.d === mp.you;
+  if (e.g === 2) { sound(90, 0.25); noise(0.2, 900, 1); shake = 0.1; impact(mine, false, e.dm + 8, TY[e.ty]); if (!mine) burst(10); return; }   // 가드 브레이크
   if (e.g) { sound(180, 0.08); noise(0.06, 3500, 0.5); shake = 0.04; impact(mine, true, 4, TY[e.ty]); if (!mine) burst(5); return; }
   noise(0.08 + e.dm * 0.006, 1800, 0.9); impact(mine, false, e.dm, TY[e.ty]); if (!mine) burst(6 + e.dm);
-  sound(e.ty === 3 ? 70 : 110, 0.18); shake = e.dm * (mine ? 0.012 : 0.006);
+  sound({ heavy: 55, ring: 150, thin: 210, crack: 90 }[(CFG.attacks[TY[e.ty]] || {}).fx] || (e.ty === 3 ? 70 : 110), 0.18);
+  if (e.c) { shake += 0.05; sound(320, 0.12); }                                   // 받아치기 성공 shake = e.dm * (mine ? 0.012 : 0.006);
 }
 
 /* ----- 경기 중 매 프레임 ----- */
@@ -1138,7 +1197,7 @@ function mpPress(code) {
   const p = player;
   if (t) {                                                // 공격 모션은 바로 보여주고, 판정은 서버가 한다
     if (p.stun > 0 || p.exhausted || p.groggy > 0 || p.attack || p.guard || p.y > 0) return;
-    p.attack = { type: t, t: 0, done: true, chain: false }; noise(0.12, 900, 0.12); tx({ t: "act", a: t });
+    p.attack = { type: (mp.eq[mp.you] || {})[t] || t, t: 0, done: true, chain: false }; noise(0.12, 900, 0.12); tx({ t: "act", a: t });
   } else if (code === "Space") tx({ t: "act", a: "jump" });
 }
 document.addEventListener("visibilitychange", () => {     // 창이 가려지면 눌려 있던 키를 놓은 것으로 처리
@@ -1163,11 +1222,70 @@ function mpShowResult() {
   row("승자", m.winner || "-"); row("패자", m.loser || "-");
   row("경기 결과", (m.reason === "KO" ? "KO" : m.reason === "forfeit" ? "기권승" : "상대 연결 끊김") + ` · ${Math.floor(sec / 60)}분 ${sec % 60}초`);
   row("남은 HP", `${m.names[0]} ${m.hp[0]} / ${m.names[1]} ${m.hp[1]}`);
-  if (!m.noRecord) row("내 전적", `${m.fighter.wins}승 ${m.fighter.losses}패 (KO승 ${m.fighter.kos})`);
-  $("menuBtn").style.display = "none"; $("ping").style.display = "none";
+  $("eBack").textContent = m.camp ? "캠페인으로" : "로비로 돌아가기";
+  if (m.camp) { const r = m.camp.reward; if (r) { const sk = NET.cat.skills[r.skill]; row("획득 기술", r.dup ? `${sk.name} (이미 보유 · 숙련 ${r.count})` : `${sk.icon} ${sk.name} 획득!`); } }
+  else if (!m.noRecord) row("내 전적", `${m.fighter.wins}승 ${m.fighter.losses}패 (KO승 ${m.fighter.kos})`);
+  $("menuBtn").style.display = "none"; $("ping").style.display = "none"; $("slots").style.display = "none";
   appMode = "end"; show("sEnd");
 }
 
+/* ----- 캠페인 / 기술 관리 ----- */
+const SLOT_KEY = { jab: "J", straight: "K", hook: "L" }, SLOT_NAME = { jab: "잽", straight: "스트레이트", hook: "훅" }, SLOT_SHORT = { jab: "잽", straight: "직선", hook: "훅" };
+const SLOTS = ["jab", "straight", "hook"];
+const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+let campSel = null;
+function toCamp() { resetScene(); appMode = "camp"; show("sCamp"); renderCamp(); }
+function toSkill() { resetScene(); appMode = "skill"; show("sSkill"); renderSkill(); }
+function renderCamp() {
+  const f = NET.fighter, cat = NET.cat, box = $("cList"); box.textContent = ""; setErr("cErr", "");
+  let open = true;
+  cat.enemies.forEach((e, i) => {
+    const won = f.defeated[e.id] || 0, sk = cat.skills[e.skill], own = f.skills.find(x => x.skill === e.skill), unlocked = open;
+    open = open && won > 0;
+    const d = mk("div", "en" + (unlocked ? "" : " lock"));
+    d.append(mk("b", null, `${i + 1}. ${e.name} · ${e.title}`), mk("div", "dim", e.desc), mk("div", "dim", "공략: " + e.tip),
+      mk("div", null, `${sk.icon} ${sk.name} — ${own ? `보유 · 숙련 ${own.count}` : "미획득"}${won ? ` · 처치 ${won}회` : ""}`));
+    const b = mk("button", null, unlocked ? "도전" : "🔒 이전 적을 쓰러뜨리세요"); b.disabled = !unlocked; b.onclick = () => tx({ t: "campaign_start", enemy: e.id });
+    d.append(b); d.onclick = () => { campSel = e.id; }; box.append(d);
+  });
+  campSel = campSel || cat.enemies[0].id;
+}
+function renderSkill() {
+  const f = NET.fighter, cat = NET.cat; setErr("kErr", "");
+  const slots = $("kSlots"); slots.textContent = "";
+  for (const s of SLOTS) {
+    const k = f.equip[s], d = mk("div", "kv"); d.append(mk("span", null, `${SLOT_KEY[s]} ${SLOT_NAME[s]}`), mk("b", null, k ? `${cat.skills[k].icon} ${cat.skills[k].name}` : "기본 공격"));
+    if (k) { const x = mk("button", "mini", "해제"); x.onclick = () => tx({ t: "equip", slot: s, skill: null }); d.append(x); }
+    slots.append(d);
+  }
+  const list = $("kList"); list.textContent = "";
+  for (const [id, sk] of Object.entries(cat.skills)) {
+    const own = f.skills.find(x => x.skill === id), d = mk("div", "en" + (own ? "" : " lock"));
+    d.append(mk("b", null, `${sk.icon} ${sk.name}${own ? ` · 숙련 ${own.count}` : ""}`), mk("div", "dim", sk.desc));
+    if (own) { const r = mk("div", "row"); for (const s of SLOTS) { const b = mk("button", f.equip[s] === id ? "on" : "mini", `${SLOT_KEY[s]} ${SLOT_SHORT[s]}`); b.onclick = () => tx({ t: "equip", slot: s, skill: id }); r.append(b); } d.append(r); }
+    else d.append(mk("div", "dim", `🔒 ${cat.enemies.find(e => e.skill === id).name} 처치 시 획득`));
+    list.append(d);
+  }
+}
+function showSlots(eq) {                                      // 경기 중 J/K/L 에 무엇이 장착됐는지 (작게) 표시
+  const names = SLOTS.map(s => { const t = (eq || {})[s] || s; return `${SLOT_KEY[s]} ${CFG.attacks[t].name}`; });
+  $("slots").textContent = names.join("  ·  "); $("slots").style.display = "block";
+  for (const s of SLOTS) { const b = document.querySelector(`[data-k=Key${SLOT_KEY[s]}]`), t = (eq || {})[s]; if (b) b.textContent = (t && NET.cat ? NET.cat.skills[t].icon : "") + SLOT_SHORT[s]; }
+}
+$("mCamp").onclick = toCamp; $("mSkill").onclick = toSkill;
+$("cBack").onclick = $("kBack").onclick = () => toMenu();
+$("kReset").onclick = () => { for (const s of SLOTS) if (NET.fighter.equip[s]) tx({ t: "equip", slot: s, skill: null }); };
+{ const auth = H.auth_ok, err = H.err;
+  H.auth_ok = m => { if (m.cat) { NET.cat = m.cat; for (const [k, v] of Object.entries(m.cat.attacks)) CFG.attacks[k] = Object.assign(CFG.attacks[k] || {}, v); TY.length = 0; TY.push(...m.cat.ty); } auth(m); };
+  H.err = m => appMode === "camp" ? setErr("cErr", m.msg) : appMode === "skill" ? setErr("kErr", m.msg) : err(m);
+  H.fighter = m => { NET.fighter = m.fighter; if (appMode === "skill") renderSkill(); if (appMode === "menu") renderMenu(); };
+}
+function renderPreview(w, h) {                                // 캠페인 화면: 선택한 적의 3D 모델 미리보기
+  gl.viewport(0, 0, w, h); gl.clearColor(0.04, 0.06, 0.12, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const vw = Math.min(w * 0.5, h * 0.9) | 0, vh = h * 0.9 | 0, yaw = Math.sin(performance.now() / 900) * 0.5 + 0.3, c = Math.cos(yaw), n = Math.sin(yaw);
+  gl.viewport(w * 0.03 | 0, h * 0.05 | 0, vw, vh); setCamera([0, 1.0, 2.1], [0, -1], 0, 0, vh / vw);
+  drawFighter({ guard: false, attack: null, groggy: 0, exhausted: false, flash: 0, y: 0 }, ([a, b, d]) => [a * c + d * n, b, d * c - a * n], Object.assign({}, INTRO.fighters[1], BASE_LOOK, LOOKS[campSel]), 0, 0);
+}
 /* ----- 시작 ----- */
 setInterval(() => tx({ t: "ping", c: performance.now() }), 2000);
 toLogin(""); connect();
