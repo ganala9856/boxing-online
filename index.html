@@ -8,7 +8,8 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#141b2d;color:#fff;font:14px system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
 canvas,#fx,#msg,#rotate{position:fixed;inset:0;width:100%;height:100%}
 #fx,#hud{pointer-events:none}
-#fx.groggy{background:radial-gradient(transparent 35%,#d0101099);box-shadow:inset 0 0 60px 25px #f00;animation:shake .12s infinite}
+#fx.groggy{background:radial-gradient(transparent 35%,#d0101099);box-shadow:inset 0 0 60px
+ 25px #f00;animation:shake .12s infinite}
 #fx.hurt{background:#f002}
 @keyframes shake{50%{transform:translate(9px,-6px) scale(1.04)}}
 .tired canvas{filter:grayscale(.85) brightness(.75);transition:filter .2s}
@@ -270,7 +271,21 @@ function setEnemy(i){
 const cv = document.getElementById("cv");
 const gl = cv.getContext("webgl");
 if (!gl) document.getElementById("title").textContent = "이 브라우저는 WebGL을 지원하지 않습니다";
-function shader(type, src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); return s; }
+function shader(type, src){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    document.body.innerHTML =
+      "<pre>SHADER ERROR:\n" +
+      gl.getShaderInfoLog(s) +
+      "</pre>";
+    throw new Error("Shader compilation failed");
+  }
+
+  return s;
+}
 const prog = gl.createProgram();
 gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
 attribute vec3 p,n; uniform mat4 vp; uniform mat3 rot; uniform vec3 at,size; uniform float grow,flex; uniform vec3 cam; varying vec3 vn,vw;
