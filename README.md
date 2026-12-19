@@ -4,14 +4,14 @@
 전투 규칙(공격별 피해량, 스태미나, 탈진, 가드, 경직, 그로기, 스탯)은 원본 그대로이며, 멀티플레이에서는 **서버가 그 규칙을 똑같이 실행해서** 판정합니다.
 
 ```
-boxing-online/
-├─ public/index.html    클라이언트 (기존 boxing.html + 로그인/로비/멀티플레이 레이어)
-├─ server/
-│  ├─ index.js          HTTP + WebSocket 서버, 인증, 방, 경기 루프
-│  ├─ sim.js            서버 전투 시뮬레이션 (원본 CFG/Fighter/resolveHit 이식)
-│  ├─ db.js             SQLite 스키마와 저장/조회
-│  └─ auth.js           scrypt 해시, 입력 검증, 시도 횟수 제한
-├─ test/                서버 통합 테스트, 클라이언트 스모크 테스트
+boxing-online/            (저장소 루트에 파일이 그대로 놓이는 구조)
+├─ index.html     클라이언트 (Docker 이미지에서는 public/index.html 로 복사됨)
+├─ index.js       HTTP + WebSocket 서버, 인증, 방, 경기 루프
+├─ sim.js         서버 전투 시뮬레이션
+├─ skills.js      고유 기술·캠페인 적 데이터
+├─ db.js          SQLite 스키마와 저장/조회
+├─ auth.js        scrypt 해시, 입력 검증, 시도 횟수 제한
+├─ server.test.js / client.smoke.js   서버 통합 테스트, 클라이언트 스모크 테스트
 ├─ Dockerfile
 └─ package.json
 ```
