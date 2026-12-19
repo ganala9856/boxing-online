@@ -661,7 +661,7 @@ function lightningFistFx(f,side,at,r,t,active,list){
   }
 }
 // 적중 순간의 3D 전기 폭발. age: 경과 시간(초), at(a,b,d): 충격 지점 기준 좌표(a 오른쪽, b 위, d 앞), sc: 크기 배율
-function drawLightningFx3(age,at,rt,up,fw,sc){
+function drawLightningFx3(age,at,rt,up,fw,sc,seed=0){
   const D=0.6; if(age>=D) return;
   const tick=age*1000/40|0, sh=[fw[0]*0.02,0,fw[2]*0.02], cam=[...rt,...up,...fw], ease=1-(1-Math.min(1,age/0.16))**3;
   const fl=Math.max(0,1-age/0.14);
@@ -670,15 +670,21 @@ function drawLightningFx3(age,at,rt,up,fw,sc){
     draw(SPHERE,at(0,0,0.12),[R,R,0.012],[0.78,0.94,1],0,-1,cam);
     draw(SPHERE,at(0,0,0.10),[R*0.55,R*0.55,0.012],[1,1,1],0,-1,cam);
   }
-  for(let i=0;i<7;i++){                                                  // 방사형으로 뻗는 번개 (가닥마다 길이·수명이 다르고, 끝으로 갈수록 깜빡인다)
-    const s=i*31.7+3, life=0.2+0.3*lgR(s+9);
-    if(age>life || (age>0.14 && lgR(s+tick*1.7)<0.3)) continue;
-    const ang=i/7*6.283+lgR(s)*0.7+age*0.5, len=(0.5+0.55*lgR(s+1))*ease*sc, fade=1-age/life, dz=(lgR(s+2)-0.5)*0.25;
-    const ca=Math.cos(ang), sa=Math.sin(ang), th=0.016*sc*(0.45+0.55*fade);
-    lgBolt(at(ca*0.08*sc,sa*0.08*sc,dz*0.3),at(ca*len,sa*len,dz),4,len*0.13,th,s+tick*11,LG_BLUE,LG_CORE,sh);
-    if(len>0.3*sc){                                                      // 중간에서 갈라지는 가지
-      const side=i%2?0.8:-0.8, fa=ang+side, m=0.5*len, e=len*0.38;
-      lgBolt(at(ca*m,sa*m,dz*0.5),at(ca*m+Math.cos(fa)*e,sa*m+Math.sin(fa)*e,dz),2,e*0.2,th*0.6,s+tick*7+4,LG_BLUE,LG_SKY,sh);
+  // 타격 순간 전류: 맞을 때마다 방향·길이·꺾임이 무작위로 정해지고, 어느 가닥은 카메라 쪽/안쪽(깊이)으로도 튄다. 끝으로 갈수록 가늘어지며 깜빡이고, 가지가 갈라진다
+  const NB=11;
+  for(let i=0;i<NB;i++){
+    const s0=seed*13.7+i*31.7+3, life=0.16+0.34*lgR(s0+9);
+    if(age>life || (age>0.1 && lgR(s0+tick*1.9)<0.32)) continue;                // 깜빡임
+    const ang=lgR(s0)*6.283+age*(lgR(s0+4)-0.5)*3, elev=(lgR(s0+5)-0.5)*1.6;   // 임의의 방향 (평면 + 깊이)
+    const len=(0.45+0.8*lgR(s0+1))*ease*sc, fade=1-age/life, th=0.017*sc*(0.45+0.55*fade);
+    const dir=[Math.cos(ang)*Math.cos(elev*0.5),Math.sin(ang)*Math.cos(elev*0.5),Math.sin(elev)*0.8];
+    const tip=[dir[0]*len,dir[1]*len,dir[2]*len*0.6];
+    const pts=lgBolt(at(dir[0]*0.06*sc,dir[1]*0.06*sc,0),at(tip[0],tip[1],tip[2]),6,len*0.17,th,s0+tick*11,LG_BLUE,LG_CORE,sh);
+    for(let k=2;k<pts.length-1;k++){                                           // 꺾이는 지점에서 갈라지는 가지
+      if(lgR(s0+k*2.3+tick*0.5)<0.55) continue;
+      const fa=ang+(lgR(s0+k)<0.5?-1:1)*(0.5+lgR(s0+k*1.3)*0.9), fl=len*(0.18+0.22*lgR(s0+k*2.1))*(1-k/pts.length*0.5);
+      const P=pts[k];
+      lgBolt(P,[P[0]+rt[0]*Math.cos(fa)*fl+up[0]*Math.sin(fa)*fl, P[1]+rt[1]*Math.cos(fa)*fl+up[1]*Math.sin(fa)*fl+0, P[2]+rt[2]*Math.cos(fa)*fl+fw[2]*(lgR(s0+k*3.3)-0.5)*fl],3,fl*0.3,th*0.6,s0+tick*7+k,LG_BLUE,LG_SKY,sh);
     }
   }
   for(let ring=0;ring<2;ring++){                                         // 전기 충격파: 지직거리며 퍼지는 고리
@@ -993,13 +999,15 @@ function impact(mine,guard,dmg,type){
   }
   else if(!guard && fx==="lightning"){
     // 번개: 3D 충격파 + 2D 화면 효과
-    fx3.push({t:now,mine,fx:"lightning"});
+    const seed=Math.random()*1000;
+    fx3.push({t:now,mine,fx:"lightning",seed});
     hits.push({
       t:now,
       mine,
       guard,
       pow:Math.min(1,dmg/18),
-      fx
+      fx,
+      seed
     });
   }
   else{
@@ -1026,7 +1034,7 @@ function drawFx3(eye,f){
     const SHIFT=-0.34;                                  // 화면 왼쪽(-)으로 치우침
     const c=q.mine?[eye[0]+f[0]*1.0+rt[0]*SHIFT,eye[1]-0.02,eye[2]+f[1]*1.0+rt[2]*SHIFT]:[enemy.x,1.52,enemy.z];
     const at=(a,b,d=0)=>[c[0]+rt[0]*a+up[0]*b+fw[0]*d, c[1]+rt[1]*a+up[1]*b+fw[1]*d, c[2]+rt[2]*a+up[2]*b+fw[2]*d];
-    if(q.fx==="lightning"){ drawLightningFx3(age,at,rt,up,fw,q.mine?1:1.3); continue; }      // 번개 전용 3D 전기 폭발
+    if(q.fx==="lightning"){ drawLightningFx3(age,at,rt,up,fw,q.mine?1:1.3,q.seed||0); continue; }      // 번개 전용 3D 전기 폭발
    const wob=1+0.06*Math.sin(now*0.05);
     const cam=[...rt,...up,...fw];
     for(let i=0;i<10;i++){                                                         // 뒤쪽의 굵은 별 모양 가시 (빨강/주황)
@@ -1073,19 +1081,25 @@ function drawImpacts(){
       c.fillStyle="#b9efff";
       c.fillRect(0,0,W_,H_);
 
-      // 타격 지점 주변의 전기 빛
-      c.globalAlpha=(1-u)*0.9;
-      c.strokeStyle="#75dfff";
-      c.lineWidth=3;
-
-      for(let i=0;i<12;i++){
-        const a=i*Math.PI*2/12;
-        const len=R*(1.5+(i%3)*0.5);
-
-        c.beginPath();
-        c.moveTo(x+Math.cos(a)*R*0.3,y+Math.sin(a)*R*0.3);
-        c.lineTo(x+Math.cos(a)*len,y+Math.sin(a)*len);
-        c.stroke();
+      // 타격 지점에서 무작위로 튀어나가는 지그재그 전류 (가닥마다 방향·길이가 다르고 프레임마다 흔들린다. 갈라지는 가지 포함)
+      const tick=(now/45)|0, rnd=n=>{ const v=Math.sin((q.seed||0)*91.3+n*127.1+tick*(n%3?0.7:0.2)*17.3)*43758.5453; return v-Math.floor(v); };
+      const bolt=(x0,y0,ang,len,n,wid,sd,depth)=>{
+        const pts=[[x0,y0]]; let cx=x0,cy=y0;
+        for(let k=1;k<=n;k++){
+          const a2=ang+(rnd(sd+k*3.1)-0.5)*1.5, st=len/n*(0.6+rnd(sd+k*5.7)*0.8);
+          cx+=Math.cos(a2)*st; cy+=Math.sin(a2)*st; pts.push([cx,cy]);
+        }
+        for(const [col,wd,al] of [["#75dfff",wid*2.6,0.55],["#ffffff",wid,1]]){
+          c.globalAlpha=(1-u)*al; c.strokeStyle=col; c.lineWidth=wd; c.lineJoin="round"; c.lineCap="round";
+          c.beginPath(); pts.forEach(([px,py],i)=>i?c.lineTo(px,py):c.moveTo(px,py)); c.stroke();
+        }
+        if(depth<1) for(let k=2;k<pts.length-1;k++) if(rnd(sd+k*2.3)>0.55)
+          bolt(pts[k][0],pts[k][1],ang+(rnd(sd+k)<0.5?-1:1)*(0.6+rnd(sd+k*1.7)), len*(0.25+rnd(sd+k*2.9)*0.25), 3, wid*0.6, sd+k*10, depth+1);
+      };
+      for(let i=0;i<9;i++){
+        if(u>0.35 && rnd(i*9.7)<0.3) continue;                                   // 일부 가닥은 먼저 꺼진다 (깜빡임)
+        const ang=rnd(i*3.3)*Math.PI*2, len=R*(1.8+rnd(i*5.1)*2.6)*(0.6+Math.min(1,u*4)*0.4);
+        bolt(x+Math.cos(ang)*R*0.2,y+Math.sin(ang)*R*0.2,ang,len,6,3.2*(1-u*0.5),i*17+1,0);
       }
 
       // 하얀색 중심 섬광
