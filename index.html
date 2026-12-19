@@ -191,7 +191,7 @@ const INTRO = {
   versus: "VS",
   fighters: [
     { name:"나",   lines:["청 코너"], gear:[0.15,0.35,0.85], skin:[0.85,0.6,0.45], hair:[0.12,0.1,0.1] },
-    { name:"상대", lines:["홍 코너"], gear:[0.85,0.1,0.12],  skin:[0.85,0.6,0.45], hair:[0.12,0.1,0.1] }
+    { name:"김철수", lines:["홍 코너"], gear:[0.85,0.1,0.12],  skin:[0.85,0.6,0.45], hair:[0.12,0.1,0.1] }
   ]
 };
 
@@ -1025,7 +1025,7 @@ $("authForm").onsubmit = e => {
 // 싱글플레이: 원래 방식(브라우저 안에서 동작하는 기존 AI 상대). 계정 스탯만 적용된다.
 const startSingle = () => {
   resetScene(); appMode = "single"; show(null);
-  INTRO.fighters[0].name = NET.fighter.name; INTRO.fighters[1].name = "상대"; rebuildIntro();   // 소개 화면과 HUD에 내 닉네임 표시
+  INTRO.fighters[0].name = NET.fighter.name; INTRO.fighters[1].name = "김철수"; rebuildIntro();   // 소개 화면과 HUD에 내 닉네임 표시
   $("title").textContent = "1인칭 복싱"; $("start").textContent = "경기 시작 (Enter)";
   $("msg").style.display = "flex"; $("menuBtn").style.display = "block";
 };
