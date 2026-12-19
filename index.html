@@ -853,7 +853,100 @@ function drawFx3(eye,f){
     const SHIFT=-0.34;                                  // 화면 왼쪽(-)으로 치우침
     const c=q.mine?[eye[0]+f[0]*1.0+rt[0]*SHIFT,eye[1]-0.02,eye[2]+f[1]*1.0+rt[2]*SHIFT]:[enemy.x,1.52,enemy.z];
     const at=(a,b,d=0)=>[c[0]+rt[0]*a+up[0]*b+fw[0]*d, c[1]+rt[1]*a+up[1]*b+fw[1]*d, c[2]+rt[2]*a+up[2]*b+fw[2]*d];
-    const wob=1+0.06*Math.sin(now*0.05);
+       // 번개 전용 3D 전기 충격파
+    if(q.fx==="lightning"){
+      const fade=1-u;
+      const radius=0.2+e*1.25;
+
+      // 두 겹의 푸른 전기 충격파 고리
+      for(let ring=0;ring<2;ring++){
+        const rr=radius*(ring===0?1:0.72);
+        const offset=ring*0.08;
+
+        for(let i=0;i<32;i++){
+          const a=i*Math.PI*2/32+offset;
+          const pos=at(
+            Math.cos(a)*rr,
+            Math.sin(a)*rr,
+            0.05+ring*0.04
+          );
+
+          const size=(0.025+0.012*Math.sin(i*2+now*0.02))*shrink;
+
+          draw(
+            SPHERE,
+            pos,
+            size,
+            ring===0?[0.15,0.65,1]:[0.7,0.95,1],
+            0,
+            -1
+          );
+        }
+      }
+
+      // 사방으로 튀어나가는 전기 아크
+      for(let i=0;i<12;i++){
+        const a=i*Math.PI*2/12;
+        const length=(0.35+(i%3)*0.13)*e;
+
+        const start=at(
+          Math.cos(a)*0.2,
+          Math.sin(a)*0.2,
+          0.1
+        );
+
+        const mid=at(
+          Math.cos(a)*length*0.55+Math.sin(a*3)*0.08,
+          Math.sin(a)*length*0.55+Math.cos(a*2)*0.08,
+          0.12
+        );
+
+        const end=at(
+          Math.cos(a)*length,
+          Math.sin(a)*length,
+          0.1
+        );
+
+        for(let j=0;j<7;j++){
+          const t=j/6;
+          const pos=[
+            start[0]+(mid[0]-start[0])*Math.min(1,t*2),
+            start[1]+(mid[1]-start[1])*Math.min(1,t*2),
+            start[2]+(mid[2]-start[2])*Math.min(1,t*2)
+          ];
+
+          if(t>0.5){
+            const k=(t-0.5)*2;
+            for(let axis=0;axis<3;axis++){
+              pos[axis]+= (end[axis]-mid[axis])*k;
+            }
+          }
+
+          draw(
+            LOW,
+            pos,
+            (0.025*(1-t)+0.008)*shrink,
+            j%2===0?[0.75,0.95,1]:[0.15,0.55,1],
+            0,
+            -1
+          );
+        }
+      }
+
+      // 중심부의 푸른 섬광
+      draw(
+        SPHERE,
+        at(0,0,0.14),
+        [0.18*shrink,0.18*shrink,0.035],
+        [0.75,0.95,1],
+        0,
+        -1,
+        cam
+      );
+
+      continue;
+    }
+   const wob=1+0.06*Math.sin(now*0.05);
     const cam=[...rt,...up,...fw];
     for(let i=0;i<10;i++){                                                         // 뒤쪽의 굵은 별 모양 가시 (빨강/주황)
       const a=i*Math.PI/5+0.3, d=[rt[0]*Math.cos(a)+up[0]*Math.sin(a),Math.sin(a),rt[2]*Math.cos(a)], len=(0.26+(i%2)*0.1)*e, y=cross(d,fw);
