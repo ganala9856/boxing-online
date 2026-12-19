@@ -7,6 +7,7 @@ const { WebSocketServer } = require("ws");
 const dbm = require("./db");
 const A = require("./auth");
 const { Sim, sanitizeStats, encode } = require("./sim");
+const SK = require("./skills");
 
 /* ================= 설정 (환경 변수) ================= */
 const PORT = +process.env.PORT || 3000;
@@ -14,6 +15,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
 const TRUST_PROXY = process.env.TRUST_PROXY === "1";                 // nginx 등 뒤에서 실행할 때 1
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean);
 const REGISTER_PER_HOUR = +process.env.REGISTER_PER_HOUR || 10;      // IP당 시간당 파이터 생성 수
+const SINGLE_MIN_MS = process.env.SINGLE_MIN_MS !== undefined ? +process.env.SINGLE_MIN_MS : 4000;   // 싱글플레이 처치 기록이 인정되려면 경기 시작 후 최소 이 시간이 지나야 한다
 const CFG = {
   DT: 1 / 60,                 // 서버 시뮬레이션 간격
   SNAP_EVERY: 2,              // 2틱마다 스냅샷 = 30Hz
@@ -176,7 +178,7 @@ async function handleAuth(ws, m) {
 }
 
 function newSession(id, name) {
-  const s = { id, name, token: null, ws: null, room: null, offlineAt: null, notice: null };
+  const s = { id, name, token: null, ws: null, room: null, offlineAt: null, notice: null, single: null };
   sessions.set(id, s);
   return s;
 }
@@ -187,7 +189,7 @@ function attach(s, ws) {
   if (s.token) tokens.delete(s.token);
   s.token = crypto.randomBytes(32).toString("hex"); tokens.set(s.token, s);
   s.ws = ws; ws.sess = s; s.offlineAt = null; clearTimeout(ws.authTimer);
-  sendS(s, { t: "auth_ok", token: s.token, fighter: db.getFighter(s.id) });
+  sendS(s, { t: "auth_ok", token: s.token, fighter: db.getFighter(s.id), catalog: SK.publicCatalog() });   // 기술 데이터는 싱글/멀티가 같은 것을 쓴다
   if (s.notice) { sendS(s, { t: "notice", msg: s.notice }); s.notice = null; }
   const room = s.room && rooms.get(s.room);
   sendS(s, { t: "room", room: room ? roomDto(room) : null });
@@ -297,6 +299,38 @@ const HANDLERS = {
     startMatch(room);
   },
 
+  /* ----- 기술: 캠페인 처치 보상 / 장착 ----- */
+  // 싱글플레이 경기가 시작되었음을 알린다 (처치 기록의 최소 경기 시간을 재는 데 쓴다)
+  single_start(s, m) {
+    const i = SK.enemyIndex(m.enemy); if (i < 0) return;
+    s.single = { enemy: SK.ENEMIES[i].id, at: Date.now() };
+  },
+  // 싱글플레이에서 적을 쓰러뜨렸다고 알린다. 처음 쓰러뜨릴 때만 그 적의 기술을 지급한다.
+  clear(s, m) {
+    const i = SK.enemyIndex(m.enemy), ticket = s.single; s.single = null;
+    if (i < 0) return sendS(s, { t: "err", msg: "알 수 없는 상대입니다." });
+    if (!ticket || ticket.enemy !== m.enemy || Date.now() - ticket.at < SINGLE_MIN_MS) return sendS(s, { t: "err", msg: "유효하지 않은 처치 기록입니다." });
+    const done = db.getSkills(s.id).clears;
+    for (let k = 0; k < i; k++) if (!done.includes(SK.ENEMIES[k].id)) return sendS(s, { t: "err", msg: "이전 상대를 먼저 쓰러뜨려야 합니다." });
+    const e = SK.ENEMIES[i], r = db.recordClear(s.id, e.id, e.reward);
+    if (r.granted) log("skill", s.name, r.granted);
+    sendS(s, { t: "clear_ok", enemy: e.id, first: r.first, reward: r.granted, fighter: db.getFighter(s.id) });
+  },
+  equip(s, m) {
+    if (s.room && rooms.get(s.room) && rooms.get(s.room).match) return sendS(s, { t: "err", msg: "경기 중에는 기술을 바꿀 수 없습니다." });
+    const id = String(m.skill || "");
+    if (!SK.SKILLS[id]) return sendS(s, { t: "err", msg: "존재하지 않는 기술입니다." });
+    if (!db.equip(s.id, id)) return sendS(s, { t: "err", msg: "획득하지 않은 기술은 장착할 수 없습니다." });
+    sendS(s, { t: "fighter", fighter: db.getFighter(s.id) });
+  },
+  unequip(s, m) {
+    if (s.room && rooms.get(s.room) && rooms.get(s.room).match) return sendS(s, { t: "err", msg: "경기 중에는 기술을 바꿀 수 없습니다." });
+    const slot = String(m.slot || "");
+    if (!SK.SLOTS.some(x => x.id === slot)) return;
+    db.unequip(s.id, slot);
+    sendS(s, { t: "fighter", fighter: db.getFighter(s.id) });
+  },
+
   in(s, m) {
     const mt = matchOf(s); if (!mt) return;
     const sign = v => (v > 0 ? 1 : v < 0 ? -1 : 0);
@@ -326,8 +360,9 @@ function startMatch(room) {
   const slots = [...room.members];
   // 스탯은 항상 DB에서 읽는다. 클라이언트가 보낸 값은 쓰지 않는다.
   const stats = slots.map(s => sanitizeStats(db.getFighter(s.id)));
+  const loadouts = slots.map(s => db.getLoadout(s.id));     // 장착 기술도 DB 에서 검증한 값만 쓴다 (획득하지 않은 기술은 걸러진다)
   room.match = {
-    slots, stats, sim: new Sim(stats[0], stats[1]), phase: "intro", pt: 0, tick: 0, fightMs: 0, ended: false,
+    slots, stats, loadouts, sim: new Sim(stats[0], stats[1], loadouts[0], loadouts[1]), phase: "intro", pt: 0, tick: 0, fightMs: 0, ended: false,
     inputs: [{ mx: 0, mz: 0, g: 0, acts: [] }, { mx: 0, mz: 0, g: 0, acts: [] }]
   };
   room.ready.clear();
@@ -335,7 +370,7 @@ function startMatch(room) {
   pushRoom(room);
   log("match start", slots.map(s => s.name).join(" vs "), room.code);
 }
-const matchStartMsg = (m, you) => ({ t: "match_start", you, names: m.slots.map(s => s.name), stats: m.stats, ph: m.phase, pt: m.pt });
+const matchStartMsg = (m, you) => ({ t: "match_start", you, names: m.slots.map(s => s.name), stats: m.stats, loadouts: m.loadouts, ph: m.phase, pt: m.pt });
 
 function stepMatch(room) {
   const m = room.match;
