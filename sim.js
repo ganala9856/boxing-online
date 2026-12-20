@@ -98,15 +98,24 @@ Fighter.prototype.updateRush = function (a, def, dt, foe) {
   const R = def.rush, P = def.punches;
   if (a.t >= R.at && !a.rushDone) {
     if (!a.dir) { const d = Math.hypot(foe.x - this.x, foe.z - this.z) || 1; a.dir = [(foe.x - this.x) / d, (foe.z - this.z) / d]; }   // 돌진 방향은 이때 고정
-    if (a.t < R.at + R.dur) {
+    const end = R.at + R.dur;
+    if (a.t < end) {
       const s = R.speed * dt * this.speed / 10;                // a.t 가 흐르는 속도와 같은 비율
-      this.x = Math.max(-CFG.ring, Math.min(CFG.ring, this.x + a.dir[0] * s));
-      this.z = Math.max(-CFG.ring, Math.min(CFG.ring, this.z + a.dir[1] * s));
-      const nd = Math.hypot(foe.x - this.x, foe.z - this.z);
-      if (nd < CFG.minDistance) { this.x = foe.x - (foe.x - this.x) / nd * CFG.minDistance; this.z = foe.z - (foe.z - this.z) / nd * CFG.minDistance; }
-      if (Math.hypot(foe.x - this.x, foe.z - this.z) <= R.stop) a.t = Math.max(a.t, R.at + R.dur);   // 붙었으면 돌진을 일찍 끝내고 연속 펀치로
+      const clampRing = v => Math.max(-CFG.ring, Math.min(CFG.ring, v));
+      if (a.grab) {                                            // 붙잡은 상대를 끌고 간다: 상대가 움직인 만큼 나도 같이 움직여 간격을 유지 (링 끝에서 멈춤)
+        const fx = clampRing(foe.x + a.dir[0] * s), fz = clampRing(foe.z + a.dir[1] * s), dx = fx - foe.x, dz = fz - foe.z;
+        foe.x = fx; foe.z = fz; this.x = clampRing(this.x + dx); this.z = clampRing(this.z + dz);
+      } else {
+        this.x = clampRing(this.x + a.dir[0] * s); this.z = clampRing(this.z + a.dir[1] * s);
+        const nd = Math.hypot(foe.x - this.x, foe.z - this.z);
+        if (nd < CFG.minDistance) { this.x = foe.x - (foe.x - this.x) / nd * CFG.minDistance; this.z = foe.z - (foe.z - this.z) / nd * CFG.minDistance; }
+        if (Math.hypot(foe.x - this.x, foe.z - this.z) <= R.stop) {   // 붙었다 → 돌진 충돌(가드 무시, 1회) 후 끌고 가기 시작
+          a.grab = true; this.sim.resolveHit(this, foe, a, "rush"); a.rushHit = true;
+          foe.stun = Math.max(foe.stun, end - a.t);            // 끌려가는 동안은 움직일 수 없다 (끝나는 순간 풀려서 연속 펀치를 가드할 수 있다)
+        }
+      }
     }
-    if (a.t >= R.at + R.dur) { a.rushDone = true; this.sim.resolveHit(this, foe, a, "rush"); }   // 돌진 충돌 판정 (가드 무시)
+    if (a.t >= end) { a.rushDone = true; if (!a.rushHit) this.sim.resolveHit(this, foe, a, "rush"); }   // 끝까지 붙지 못했으면 여기서 충돌 판정
   }
   a.pn = a.pn || 0;
   while (this.attack === a && a.rushDone && a.pn < P.n && a.t >= P.at + a.pn * P.gap) { a.pn++; this.sim.resolveHit(this, foe, a, "punch"); }   // 펀치마다 따로 판정 (가드 가능)
