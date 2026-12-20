@@ -131,6 +131,15 @@ async function main() {
     ok(g.f[0].z < z0 - 1 && Math.hypot(g.f[0].x - g.f[1].x, g.f[0].z - g.f[1].z) < 1.2, "돌진으로 상대 앞까지 붙는다", [z0, g.f[0].z]);
     ok(g.f[0].z > g.f[1].z + CFG.minDistance - 1e-6, "상대를 통과하지 않는다 (최소 거리 유지)");
 
+    // ③-2 끌고 가기: 돌진 충돌 뒤 상대를 붙잡아 링 끝까지 끌고 간다 (충돌 판정은 1회, 끌려가는 동안은 움직일 수 없다)
+    g = mk(); ev = []; let draggedStun = 0;
+    run(g, 60, i => (i === 0 ? { ...idle, acts: ["straight"] } : idle), () => (g.f[0].attack && g.f[0].attack.grab && !g.f[0].attack.rushDone ? { ...idle, mx: -1, mz: -1 } : idle), (g2, i) => { ev.push(...g2.takeEvents()); if (g2.f[0].attack && g2.f[0].attack.grab && g2.f[1].stun > 0) draggedStun++; });
+    ok(g.f[1].z < -3.1 && g.f[1].z >= -CFG.ring - 1e-9 && Math.abs(g.f[1].x) < 1e-6, "충돌한 상대를 돌진 방향으로 링 끝까지 끌고 간다", [g.f[1].x, g.f[1].z]);
+    ok((gap => gap >= CFG.minDistance - 1e-6 && gap <= 1.06)(Math.hypot(g.f[0].x - g.f[1].x, g.f[0].z - g.f[1].z)) && ev.filter(e => e.sb === 1).length === 1, "끌고 가는 동안 간격이 유지되고 돌진 충돌 판정은 1회뿐", [ev.filter(e => e.sb === 1).length]);
+    ok(draggedStun > 5, "끌려가는 동안 상대는 자기 이동 입력으로 빠져나올 수 없다", draggedStun);
+    g = mk(); g.f[1].z = -2.0; g.f[0].z = 0; run(g, 40, i => (i === 0 ? { ...idle, acts: ["straight"] } : idle), () => idle);
+    ok(g.f[1].z >= -CFG.ring - 1e-9 && g.f[0].z > g.f[1].z, "링 밖으로 끌고 나가지 않는다");
+
     // ④ 돌진이 빗나가면 (상대가 멀리 있음) 펀치는 사거리 밖이라 허공을 친다
     g = mk(); g.f[0].z = 3.1; g.f[1].z = -3.1; ev = [];
     run(g, 200, i => (i === 0 ? { ...idle, acts: ["straight"] } : idle), () => idle, g2 => ev.push(...g2.takeEvents()));
@@ -150,7 +159,7 @@ async function main() {
     run(g, 400, i => (i === 0 ? { ...idle, acts: ["straight"] } : { ...idle, acts: i % 7 === 0 ? ["jab", "hook", "straight"] : [] }), () => idle, (g2, i) => {
       if (!g2.f[0].attack && ended < 0 && i > 5) { ended = i; endedT = g2.clock; }
     });
-    ok(ended > 0 && endedT >= 1.7 && endedT <= A.time + 0.1, "후딜레이 동안의 다른 입력은 무시되고, 전체 길이 약 2초 뒤 끝난다", { ended, endedT });
+    ok(ended > 0 && endedT >= 2.05 && endedT <= 2.3, "후딜레이 동안의 다른 입력은 무시되고, 전체 길이 약 2초 뒤 끝난다", { ended, endedT });
     // 반격: 후딜레이 중 맞으면 정상적으로 맞는다
     g = mk(); ev = [];
     run(g, 260, i => (i === 0 ? { ...idle, acts: ["straight"] } : idle), (i => i === 125 ? { ...idle, acts: ["jab"] } : idle), g2 => ev.push(...g2.takeEvents()));
