@@ -48,11 +48,15 @@ class Fighter {
   attackFor(slot) { return this.loadout[slot] || slot; }  // 슬롯에 기술이 장착되어 있으면 그 기술로 대체
   get slowed() { return this.exhausted || this.groggy > 0; }
   get canAct() { return this.stun <= 0; }
-  damageOf(type) { return Math.round(this.strength * CFG.attacks[type].mult); }
+  // sub: 돌진 기술의 세부 판정 — "rush"(돌진 충돌) / "punch"(연속 펀치 1회). 없으면 기술 전체 수치를 쓴다
+  damageOf(type, sub) {
+    const d = CFG.attacks[type], m = sub === "rush" ? d.rush.mult : sub === "punch" ? d.punches.mult : d.mult;
+    return Math.round(this.strength * m);
+  }
   // 가드 피해 = 공격 피해 x (힘-맷집)/힘 x guardMult  (public/index.html 의 guardDamageOf 와 같아야 한다)
-  guardDamageOf(type, def) {
+  guardDamageOf(type, def, sub) {
     const m = CFG.attacks[type].guardMult;
-    return Math.round(this.damageOf(type) * Math.max(0, this.strength - def.toughness) / this.strength * (m === undefined ? 1 : m));
+    return Math.round(this.damageOf(type, sub) * Math.max(0, this.strength - def.toughness) / this.strength * (m === undefined ? 1 : m));
   }
   costOf(type) { const d = CFG.attacks[type]; return d.costAs ? this.costOf(d.costAs) : this.damageOf(type) * CFG.staminaCostScale * (d.staminaMult || 1); }
   startAttack(type) {
@@ -65,6 +69,7 @@ class Fighter {
   jump() { if (this.canAct && this.y === 0 && !this.attack) this.vy = CFG.jumpPower; }
   move(mx, mz, foe, dt) {
     if (!this.canAct || (!mx && !mz)) return;
+    if (this.attack && CFG.attacks[this.attack.type].rush) return;   // 돌진 기술은 시작부터 후딜레이까지 걸어서 움직일 수 없다
     const d = Math.hypot(foe.x - this.x, foe.z - this.z), fx = (foe.x - this.x) / d, fz = (foe.z - this.z) / d;
     const s = CFG.moveSpeed * this.speed / 10 * (this.slowed ? CFG.slowFactor : 1) * dt / Math.hypot(mx, mz);
     this.x += (fx * mz - fz * mx) * s; this.z += (fz * mz + fx * mx) * s;
@@ -82,10 +87,31 @@ class Fighter {
     if (!a) return;
     a.t += dt * this.speed / 10;
     const def = CFG.attacks[a.type];
+    if (def.rush) { this.updateRush(a, def, dt, foe); return; }
     if (!a.done && a.t >= def.hit) { a.done = true; this.sim.resolveHit(this, foe, a); }
     if (a.t >= def.time) this.attack = null;
   }
 }
+
+// 돌진 기술(드리블) 진행. public/index.html 의 Fighter.updateRush 와 같아야 한다.
+Fighter.prototype.updateRush = function (a, def, dt, foe) {
+  const R = def.rush, P = def.punches;
+  if (a.t >= R.at && !a.rushDone) {
+    if (!a.dir) { const d = Math.hypot(foe.x - this.x, foe.z - this.z) || 1; a.dir = [(foe.x - this.x) / d, (foe.z - this.z) / d]; }   // 돌진 방향은 이때 고정
+    if (a.t < R.at + R.dur) {
+      const s = R.speed * dt * this.speed / 10;                // a.t 가 흐르는 속도와 같은 비율
+      this.x = Math.max(-CFG.ring, Math.min(CFG.ring, this.x + a.dir[0] * s));
+      this.z = Math.max(-CFG.ring, Math.min(CFG.ring, this.z + a.dir[1] * s));
+      const nd = Math.hypot(foe.x - this.x, foe.z - this.z);
+      if (nd < CFG.minDistance) { this.x = foe.x - (foe.x - this.x) / nd * CFG.minDistance; this.z = foe.z - (foe.z - this.z) / nd * CFG.minDistance; }
+      if (Math.hypot(foe.x - this.x, foe.z - this.z) <= R.stop) a.t = Math.max(a.t, R.at + R.dur);   // 붙었으면 돌진을 일찍 끝내고 연속 펀치로
+    }
+    if (a.t >= R.at + R.dur) { a.rushDone = true; this.sim.resolveHit(this, foe, a, "rush"); }   // 돌진 충돌 판정 (가드 무시)
+  }
+  a.pn = a.pn || 0;
+  while (this.attack === a && a.rushDone && a.pn < P.n && a.t >= P.at + a.pn * P.gap) { a.pn++; this.sim.resolveHit(this, foe, a, "punch"); }   // 펀치마다 따로 판정 (가드 가능)
+  if (this.attack === a && a.t >= def.time) this.attack = null;
+};
 
 class Sim {
   constructor(statsA, statsB, loadA, loadB) {
@@ -94,25 +120,27 @@ class Sim {
     this.over = false; this.winner = -1;
     this.f = [new Fighter(0, 1.3, statsA, this, loadA), new Fighter(1, -1.3, statsB, this, loadB)];
   }
-  resolveHit(att, def, a) {
-    if (Math.hypot(att.x - def.x, att.z - def.z) > (CFG.attacks[a.type].range || CFG.range)) return;
+  resolveHit(att, def, a, sub) {
+    const cd = CFG.attacks[a.type];
+    if (Math.hypot(att.x - def.x, att.z - def.z) > (sub === "rush" ? cd.rush.contact : (cd.range || CFG.range))) return;
     att.lastHitAt = this.clock;
-    const ty = TYPE_ID[a.type];
-    if (def.guard) {
-      const dmg = att.guardDamageOf(a.type, def);
+    const ty = TYPE_ID[a.type], sb = sub === "rush" ? 1 : sub === "punch" ? 2 : 0;
+    if (def.guard && sub !== "rush") {                                   // 돌진 충돌은 가드를 무시한다
+      const dmg = att.guardDamageOf(a.type, def, sub);
       def.hp = Math.max(0, def.hp - dmg);
-      this.events.push({ k: "hit", d: def.idx, a: att.idx, ty, dm: dmg, g: 1 });
+      this.events.push({ k: "hit", d: def.idx, a: att.idx, ty, dm: dmg, g: 1, sb });
       return;
     }
-    const dmg = att.damageOf(a.type);
+    const dmg = att.damageOf(a.type, sub);
     def.hp = Math.max(0, def.hp - dmg);
     const da = def.attack, armor = da && da.t < (CFG.attacks[da.type].prep || 0);   // 준비 모션 중이면 공격이 취소되지 않는다
-    def.stun = dmg * CFG.stunPerDamage; if (!armor) def.attack = null; def.guard = false; def.flash = 0.18;
+    def.stun = sub === "rush" ? 0 : dmg * CFG.stunPerDamage;       // 돌진 충돌은 경직을 주지 않는다 → 이어지는 연속 펀치를 가드할 기회가 남는다
+    if (!armor) def.attack = null; def.guard = false; def.flash = 0.18;
     def.stagger = def.staggerMax = 0.3 + dmg * 0.025; def.power = Math.min(1, dmg / 18);
     def.side = CFG.attacks[a.type].side !== undefined ? CFG.attacks[a.type].side : { jab: -0.35, straight: 0.35, hook: 1 }[a.type];
     def.combo = (a.chain ? def.combo : 0) + dmg;
     this.hitStop = 0.04 + dmg * 0.003;
-    this.events.push({ k: "hit", d: def.idx, a: att.idx, ty, dm: dmg, g: 0 });
+    this.events.push({ k: "hit", d: def.idx, a: att.idx, ty, dm: dmg, g: 0, sb });
     if (def.hp > 0 && def.combo >= def.hp / CFG.groggyDivisor) { def.groggy = CFG.groggyTime; def.combo = 0; }
   }
   // inputs[i] = { mx, mz, g, acts: [] }  (acts: "jab" | "straight" | "hook" | "jump")
