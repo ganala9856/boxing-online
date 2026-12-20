@@ -130,7 +130,7 @@ async function openClient() {
     ok(await A.until(() => A.vis("sMenu")) && A.text("mInfo").includes("2승"), "재로그인 시 저장된 파이터 데이터(전적) 로드");
 
     console.log("기술 관리 / 보상");
-    ok(A.ev("NET.catalog && NET.catalog.skills.nuke && TY.length") === 6, "로그인 시 기술 데이터 수신, 공격 종류 목록에 핵주먹 포함");
+    ok(A.ev("NET.catalog && NET.catalog.skills.nuke && TY.length") === 7, "로그인 시 기술 데이터 수신, 공격 종류 목록에 핵주먹 포함");
     A.click("mSkills");
     ok(A.vis("sSkills") && A.text("kList").includes("???") && !A.text("kList").includes("핵주먹"), "기술 관리: 미획득 기술은 ??? 로 표시");
     ok(A.d.querySelector("#kList button").disabled, "미획득 기술은 장착 버튼 비활성");
@@ -152,6 +152,26 @@ async function openClient() {
     ok(await A.until(() => A.ev("NET.fighter.skills.equipped.hook") === undefined) && A.text("kList").includes("장착"), "③ UI에서 해제 가능");
     A.d.querySelector("#kList button").click();
     ok(await A.until(() => A.ev("NET.fighter.skills.equipped.hook") === "nuke"), "③ UI에서 다시 장착 가능");
+
+    console.log("호난도 (캠페인 4번째 적) / 드리블 — 싱글플레이 전투 코드");
+    ok(A.ev("ENEMIES.length") === 4 && A.ev("ENEMIES[3].id") === "hoandou" && A.ev("ENEMIES[3].slots.straight") === "dribble", "캠페인 적 목록에 호난도, 드리블은 스트레이트 슬롯");
+    ok(A.ev("Object.keys(BUILDS).join()").includes("hoandou") && A.ev("BUILDS.hoandou.h") > A.ev("BUILDS.matason.h") && A.ev("BUILDS.hoandou.topC.join()") !== A.ev("BUILDS.usanbong.topC.join()"), "호난도는 독립된 체형/복장 설정을 가진다 (다른 적과 다른 값)");
+    ok(A.ev("[0,1,2].every(i=>!BUILDS[ENEMIES[i].id]||true) && !('press' in ENEMIES[0]) && !('press' in ENEMIES[1]) && !('press' in ENEMIES[2])"), "기존 적(김철수·마태손·우산봉)의 데이터에는 압박형 AI 설정이 없다");
+    const sim = side => A.ev(`(function(){ reset(); player.hp=enemy.hp=100; enemy.loadout={straight:"dribble"};
+      player.attackFor; enemy.startAttack("dribble"); const log=[];
+      const hit=resolveHit; for(let i=0;i<${side.steps};i++){ player.guard=${side.guard}&&player.canAct&&!player.attack; enemy.update(1/60,player); player.update(1/60,enemy); }
+      return JSON.stringify({hp:player.hp,atk:!!enemy.attack,dz:Math.hypot(enemy.x-player.x,enemy.z-player.z)}); })()`);
+    let r1 = JSON.parse(sim({ steps: 260, guard: true }));
+    ok(r1.hp === 89 && !r1.atk, "싱글: 가드해도 돌진 충돌은 들어오고(7) 연속 펀치 4회는 가드로 막힌다(1x4) → 체력 89", r1);
+    r1 = JSON.parse(sim({ steps: 260, guard: false }));
+    ok(r1.hp === 73, "싱글: 가드하지 않으면 충돌 7 + 펀치 5x4 = 27", r1);
+    ok(A.ev(`(function(){ reset(); enemy.loadout={straight:"dribble"}; enemy.startAttack("dribble"); const x0=enemy.x,z0=enemy.z; for(let i=0;i<15;i++){ enemy.move(1,1,player,1/60); enemy.update(1/60,player); } return enemy.x===x0 && enemy.attack && enemy.attack.type==="dribble"; })()`), "싱글: 준비·돌진 중에는 걸어서 방향을 바꿀 수 없다");
+    ok(A.ev(`(function(){ reset(); player.hp=100; enemy.loadout={straight:"dribble"}; enemy.startAttack("dribble"); let end=-1; for(let i=0;i<400;i++){ player.guard=false; enemy.update(1/60,player); player.update(1/60,enemy); if(!enemy.attack&&end<0) end=i/60; if(end<0&&i>110&&enemy.attack&&enemy.attack.rushDone&&enemy.attack.pn===4){ const g=enemy.guard; enemy.startAttack("jab"); if(!enemy.attack||enemy.attack.type!=="dribble") return false; } } return end>1.7&&end<2.1; })()`), "싱글: 연타가 끝난 뒤에도 후딜레이 동안은 다른 공격을 못 하고, 약 2초 뒤 끝난다");
+    // AI: 멀면 돌진, 가까우면 잽/훅, 재사용 대기시간 중에는 돌진하지 않는다
+    ok(A.ev(`(function(){ setEnemy(3); reset(); enemy.loadout={...enemyDef.slots}; enemy.x=0; enemy.z=-3.4; player.x=0; player.z=0.4; ai.dashAt=0; ai.think=0; let used=false; for(let i=0;i<30&&!used;i++){ updateAI(1/60); enemy.update(1/60,player); if(enemy.attack&&enemy.attack.type==="dribble") used=true; } return used; })()`), "AI: 멀리 떨어져 있으면 드리블(돌진)을 쓴다");
+    ok(A.ev(`(function(){ setEnemy(3); reset(); enemy.loadout={...enemyDef.slots}; enemy.x=0; enemy.z=-3.4; player.x=0; player.z=0.4; ai.dashAt=clock+99; ai.think=0; let used=false; for(let i=0;i<120;i++){ player.x=0; player.z=0.4; enemy.x=0; enemy.z=-3.4; ai.think=0; updateAI(1/60); if(enemy.attack&&enemy.attack.type==="dribble") used=true; enemy.attack=null; } return used; })()`) === false, "AI: 재사용 대기시간 중에는 돌진하지 않는다");
+    ok(A.ev(`(function(){ setEnemy(3); reset(); enemy.loadout={...enemyDef.slots}; enemy.x=0; enemy.z=-0.5; player.x=0; player.z=0.5; ai.dashAt=0; const t={}; for(let i=0;i<300;i++){ enemy.attack=null; enemy.stamina=100; enemy.stun=0; ai.think=0; updateAI(1/60); if(enemy.attack) t[enemy.attack.type]=(t[enemy.attack.type]||0)+1; } return JSON.stringify(t); })()`) .match(/dribble|straight/) === null, "AI: 가까운 거리에서는 잽과 훅만 쓴다 (돌진·스트레이트 없음)");
+    A.ev("setEnemy(0); nextPick=0; 1");
     A.w.eval("tx({t:'single_start',enemy:'matason'})"); await sleep(400); A.w.eval("tx({t:'clear',enemy:'matason'})"); await sleep(300);
     ok(A.ev("NET.fighter.skills.owned.length") === 1 && !A.vis("sReward"), "② 다시 처치해도 중복 획득/보상 화면 없음");
   } catch (e) { fail++; console.error(e); }
