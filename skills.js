@@ -81,7 +81,7 @@ SKILLS.dribble = {
   from: { id: "hoandou", name: "호난도" },
   desc: "몸을 낮추고 수비를 가르며 파고드는 호난도의 돌진. 붙잡은 상대를 그대로 끌고 가며 연달아 주먹을 꽂는다.",
   traits: [
-    "돌진은 가드로 막을 수 없다. 연속 펀치는 막을 수 있다"
+    "SIUUUUUU"
   ],
   attack: {
     name: "드리블",
