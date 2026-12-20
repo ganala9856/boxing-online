@@ -97,6 +97,73 @@ async function main() {
     ok(g.f[1].hp === 100 && g.f[0].hp === 94, "준비가 끝난 뒤 맞으면 공격이 취소된다", [g.f[0].hp, g.f[1].hp]);
   }
 
+
+  console.log("\n드리블(호난도): 돌진 + 연속 펀치 단위 검증");
+  {
+    const idle = { mx: 0, mz: 0, g: 0, acts: [] };
+    const mk = () => new Sim({ ...CFG.stats }, { ...CFG.stats }, { straight: "dribble" }, {});    // 거리 2.6 에서 시작 (돌진 거리)
+    const run = (g, steps, i0 = () => idle, i1 = () => idle, each) => {
+      for (let i = 0; i < steps; i++) { g.step(1 / 60, [i0(i), i1(i)]); if (each) each(g, i); }
+    };
+    const A = CFG.attacks.dribble;
+    ok(A && A.rush && A.punches.n === 4 && mk().f[0].attackFor("straight") === "dribble" && mk().f[0].attackFor("jab") === "jab", "드리블은 스트레이트 슬롯에만 장착된다 (잽/훅은 그대로)");
+    ok(mk().f[0].costOf("dribble") === mk().f[0].costOf("straight"), "스태미나 소모 = 스트레이트와 같다", mk().f[0].costOf("dribble"));
+
+    // ① 상대가 계속 가드해도: 돌진 충돌은 가드를 무시, 연속 펀치는 가드 가능
+    let g = mk(), ev = [];
+    run(g, 260, i => (i === 0 ? { ...idle, acts: ["straight"] } : idle), () => ({ ...idle, g: 1 }), g2 => ev.push(...g2.takeEvents()));
+    const hits = ev.filter(e => e.k === "hit");
+    const rush = hits.filter(e => e.sb === 1), pun = hits.filter(e => e.sb === 2);
+    ok(rush.length === 1 && rush[0].g === 0 && rush[0].dm === 7, "돌진 충돌: 가드 중인 상대에게도 그대로 들어간다 (가드 무시, 피해 7)", rush);
+    ok(pun.length === 4 && pun.every(e => e.g === 1 && e.dm === 1), "연속 펀치 4회: 각각 따로 판정되고 가드로 막힌다 (가드 피해 1)", pun);
+    ok(g.f[1].hp === 100 - 7 - 4, "가드한 상대의 체력 = 100 - 충돌 7 - 가드 펀치 4", g.f[1].hp);
+    ok(ev.findIndex(e => e.sb === 1) < ev.findIndex(e => e.sb === 2), "충돌 판정이 먼저, 이어서 펀치 판정 (판정이 분리되어 있다)");
+
+    // ② 가드하지 않으면 전부 들어간다 (충돌 7 + 펀치 5 x 4)
+    g = mk(); ev = [];
+    run(g, 260, i => (i === 0 ? { ...idle, acts: ["straight"] } : idle), () => idle, g2 => ev.push(...g2.takeEvents()));
+    ok(g.f[1].hp === 100 - 7 - 20 && ev.filter(e => e.k === "hit" && e.sb === 2 && e.g === 0).length === 4, "가드하지 않으면 충돌 7 + 펀치 5x4 = 27", g.f[1].hp);
+
+    // ③ 돌진: 직선 이동, 방향 고정, 붙으면 거리 stop 근처에서 멈춘다
+    g = mk(); const z0 = g.f[0].z; let dir0 = null;
+    run(g, 45, i => (i === 0 ? { ...idle, acts: ["straight"] } : { ...idle, mx: 1, mz: 1 }), () => idle, g2 => { if (g2.f[0].attack && g2.f[0].attack.dir && !dir0) dir0 = [...g2.f[0].attack.dir]; });
+    ok(dir0 && Math.abs(dir0[1] + 1) < 1e-6 && Math.abs(g.f[0].x) < 1e-6, "돌진 방향은 시작할 때 고정되고, 도중의 이동 입력은 무시된다", [dir0, g.f[0].x]);
+    ok(g.f[0].z < z0 - 1 && Math.hypot(g.f[0].x - g.f[1].x, g.f[0].z - g.f[1].z) < 1.2, "돌진으로 상대 앞까지 붙는다", [z0, g.f[0].z]);
+    ok(g.f[0].z > g.f[1].z + CFG.minDistance - 1e-6, "상대를 통과하지 않는다 (최소 거리 유지)");
+
+    // ④ 돌진이 빗나가면 (상대가 멀리 있음) 펀치는 사거리 밖이라 허공을 친다
+    g = mk(); g.f[0].z = 3.1; g.f[1].z = -3.1; ev = [];
+    run(g, 200, i => (i === 0 ? { ...idle, acts: ["straight"] } : idle), () => idle, g2 => ev.push(...g2.takeEvents()));
+    ok(g.f[1].hp === 100 && g.f[0].z > g.f[1].z + 1.8, "멀리 떨어져 있으면 돌진도 펀치도 닿지 않는다", [g.f[1].hp, g.f[0].z, g.f[1].z]);
+
+    // ⑤ 후딜레이: 연타가 끝난 뒤에도 공격 상태가 유지되어 아무것도 못 한다 → 그 사이 반격이 들어간다
+    g = mk(); let tEnd = -1, noActAt = null;
+    run(g, 200, i => (i === 0 ? { ...idle, acts: ["straight"] } : (i === 100 ? { ...idle, acts: ["jab", "guard"] } : { ...idle, g: i > 90 ? 1 : 0 })), () => idle, (g2, i) => {
+      const a = g2.f[0].attack;
+      if (a && a.pn === 4 && tEnd < 0) tEnd = a.t;
+      if (i === 100) noActAt = { atk: !!g2.f[0].attack, guard: g2.f[0].guard, t: g2.f[0].attack && g2.f[0].attack.t };
+    });
+    const P = A.punches;
+    ok(tEnd >= P.at + 3 * P.gap && tEnd < P.at + 4 * P.gap + 0.05 && noActAt.atk && noActAt.guard === false, "연타가 끝난 뒤에도 공격 상태가 유지되고 가드할 수 없다 (후딜레이)", { tEnd, noActAt });
+    // 후딜레이 동안 아무 입력도 안 먹는다 + 정확한 길이
+    g = mk(); let ended = -1, endedT = 0; const times = [];
+    run(g, 400, i => (i === 0 ? { ...idle, acts: ["straight"] } : { ...idle, acts: i % 7 === 0 ? ["jab", "hook", "straight"] : [] }), () => idle, (g2, i) => {
+      if (!g2.f[0].attack && ended < 0 && i > 5) { ended = i; endedT = g2.clock; }
+    });
+    ok(ended > 0 && endedT >= 1.7 && endedT <= A.time + 0.1, "후딜레이 동안의 다른 입력은 무시되고, 전체 길이 약 2초 뒤 끝난다", { ended, endedT });
+    // 반격: 후딜레이 중 맞으면 정상적으로 맞는다
+    g = mk(); ev = [];
+    run(g, 260, i => (i === 0 ? { ...idle, acts: ["straight"] } : idle), (i => i === 125 ? { ...idle, acts: ["jab"] } : idle), g2 => ev.push(...g2.takeEvents()));
+    ok(ev.some(e => e.k === "hit" && e.ty === 1 && e.d === 0 && e.g === 0), "후딜레이 중에는 상대의 반격이 들어간다", ev.filter(e => e.ty === 1));
+
+    // ⑥ 준비 동작(0.3초)은 슈퍼아머: 맞아도 돌진이 이어진다. 돌진이 시작된 뒤에 맞으면 취소된다
+    const jabHit = (g, t) => { g.f[0].attack = { type: "dribble", t, done: false, chain: false }; g.f[1].z = -0.5; g.f[0].z = 0.5; g.resolveHit(g.f[1], g.f[0], { type: "jab", t: 0.14, chain: false }); };
+    g = mk(); jabHit(g, 0.1);
+    ok(g.f[0].hp === 94 && !!g.f[0].attack && g.f[0].attack.type === "dribble", "준비 동작 중에는 맞아도 취소되지 않는다 (슈퍼아머)", [g.f[0].hp, g.f[0].attack]);
+    g = mk(); jabHit(g, 0.4);
+    ok(g.f[0].hp === 94 && !g.f[0].attack, "돌진이 시작된 뒤 맞으면 공격이 취소된다", [g.f[0].hp, g.f[0].attack]);
+  }
+
   await startServer();
   console.log("\n인증 / 계정");
   const a0 = await new Bot().connect();
@@ -227,7 +294,7 @@ async function main() {
   const dora = await new Bot().connect(), evan = await new Bot().connect();
   const dReg = await dora.req({ t: "register", name: "Dora", password: "password111" }, isT("auth_ok"));
   await evan.req({ t: "register", name: "Evan", password: "password222" }, isT("auth_ok"));
-  ok(dReg.catalog && dReg.catalog.skills.nuke && dReg.catalog.types.join() === ",jab,straight,hook,nuke,lightening", "로그인 시 기술 데이터(catalog) 수신", dReg.catalog && dReg.catalog.types);
+  ok(dReg.catalog && dReg.catalog.skills.nuke && dReg.catalog.types.join() === ",jab,straight,hook,nuke,lightening,dribble", "로그인 시 기술 데이터(catalog) 수신", dReg.catalog && dReg.catalog.types);
   ok(dReg.fighter.skills && dReg.fighter.skills.owned.length === 0 && Object.keys(dReg.fighter.skills.equipped).length === 0, "처음에는 획득 기술도 장착도 없음", dReg.fighter.skills);
   const isClear = m => m.t === "clear_ok" || m.t === "err";
   const clearOf = async (bot, enemy, wait = 450) => { bot.tx({ t: "single_start", enemy }); await sleep(wait); return bot.req({ t: "clear", enemy }, isClear); };
@@ -288,6 +355,52 @@ async function main() {
   evan.tx({ t: "leave_room" });
   await dora.wait(isT("match_end"));
   for (const b of [dora, evan]) b.ws.terminate();
+
+  console.log("\n드리블(호난도): 보상 획득과 멀티플레이");
+  {
+    const fio = await new Bot().connect(), gus = await new Bot().connect();
+    await fio.req({ t: "register", name: "Fio", password: "password333" }, isT("auth_ok"));
+    await gus.req({ t: "register", name: "Gus", password: "password444" }, isT("auth_ok"));
+    const isClear2 = m => m.t === "clear_ok" || m.t === "err";
+    const clr = async (bot, enemy) => { bot.tx({ t: "single_start", enemy }); await sleep(450); return bot.req({ t: "clear", enemy }, isClear2); };
+    const early = await clr(fio, "hoandou");
+    ok(early.t === "err", "앞 상대(마태손·우산봉)를 이기기 전에는 호난도 처치를 인정하지 않는다", early);
+    for (const id of ["chulsu", "matason", "usanbong"]) await clr(fio, id);
+    const h1 = await clr(fio, "hoandou");
+    ok(h1.t === "clear_ok" && h1.first && h1.reward === "dribble" && h1.fighter.skills.owned.includes("dribble"), "호난도를 처음 처치하면 드리블 지급", h1);
+    const h2 = await clr(fio, "hoandou");
+    ok(h2.t === "clear_ok" && !h2.first && h2.reward === null && h2.fighter.skills.owned.filter(x => x === "dribble").length === 1, "다시 처치해도 중복 지급 없음", h2);
+    const eqd = await fio.req({ t: "equip", skill: "dribble" }, isT("fighter"));
+    ok(eqd.fighter.skills.equipped.straight === "dribble" && !eqd.fighter.skills.equipped.hook, "드리블은 스트레이트 슬롯에 장착된다", eqd.fighter.skills);
+
+    const rc2 = await fio.req({ t: "create_room" }, isT("room"));
+    await gus.req({ t: "join_room", code: rc2.room.code }, m => m.t === "room" && m.room && m.room.players.length === 2);
+    fio.tx({ t: "ready", ready: true }); gus.tx({ t: "ready", ready: true });
+    await fio.wait(m => m.t === "room" && m.room && m.room.players.length === 2 && m.room.players.every(p => p.ready));
+    const f0 = fio.mark(), g0 = gus.mark();
+    fio.tx({ t: "start" });
+    const sf = await fio.waitAfter(f0, isT("match_start")); await gus.waitAfter(g0, isT("match_start"));
+    ok(sf.loadouts[0].straight === "dribble", "멀티플레이: 서버가 검증한 장착 기술(드리블)이 경기에 전달된다", sf.loadouts);
+    await fio.wait(m => m.t === "snap" && m.ph === "fight", 9000);
+    gus.tx({ t: "in", mx: 0, mz: 0, g: 1 });                           // 상대는 계속 가드
+    gus.tx({ t: "act", a: "dribble" });                                // 클라이언트가 기술 id 를 직접 보내도 무시
+    await sleep(300);
+    const sn = [...gus.log].reverse().find(m => m.t === "snap");
+    ok(sn.f[1][6] === 0, "기술 id 를 직접 보내는 요청은 무시된다");
+    const gm0 = gus.mark();
+    fio.tx({ t: "act", a: "straight" });                               // 슬롯(K)만 보낸다 → 서버가 드리블로 판정
+    const seen2 = await gus.waitAfter(gm0, m => m.t === "snap" && m.f[0][6] === 6, 3000);
+    ok(seen2.f[0][6] === 6, "상대(Gus)의 화면 스냅샷에 드리블(공격 번호 6)과 진행 시간이 실려 온다", seen2.f[0].slice(6, 8));
+    await sleep(2600);
+    const evs = gus.log.slice(gm0).filter(m => m.t === "snap").flatMap(m => m.ev).filter(e => e.k === "hit");
+    const r1 = evs.filter(e => e.sb === 1), p2 = evs.filter(e => e.sb === 2);
+    ok(r1.length === 1 && r1[0].g === 0 && r1[0].dm === 7, "멀티: 돌진은 가드 중인 상대에게도 들어간다", r1);
+    ok(p2.length === 4 && p2.every(e => e.g === 1 && e.dm === 1), "멀티: 연속 펀치 4회는 가드로 막힌다", p2);
+    const last = [...gus.log].reverse().find(m => m.t === "snap");
+    ok(last.f[0][6] === 0 && last.f[1][4] === 89, "후딜레이가 끝나면 원래 상태로 돌아온다 (Gus 체력 89 = 100 - 충돌 7 - 가드 펀치 4)", [last.f[0][6], last.f[1][4]]);
+    fio.tx({ t: "leave_room" }); await gus.wait(isT("match_end"));
+    for (const b of [fio, gus]) b.ws.terminate();
+  }
 
   }
 
